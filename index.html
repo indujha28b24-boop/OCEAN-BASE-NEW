@@ -900,8 +900,19 @@
       if (paused) return;
 
       const playerSafe = miniSub.dockedNear;
+      let squadAlert = false;
 
-      // Enemy Submarines: Patrol -> Chase -> Attack (Torpedo)
+      // First pass: check if any enemy submarine spots the player
+      if (!playerSafe) {
+        for (const es of enemySubs) {
+          if (Math.hypot(miniSub.x - es.x, miniSub.y - es.y) < 310) {
+            squadAlert = true;
+            break;
+          }
+        }
+      }
+
+      // Enemy Submarines: Patrol -> Chase -> Coordinated Attack (Predictive Torpedo)
       for (const es of enemySubs) {
         if (es.stunTimer > 0) {
           es.stunTimer -= 1;
@@ -916,27 +927,33 @@
         const dy = miniSub.y - es.y;
         const dist = Math.hypot(dx, dy);
 
-        if (!playerSafe && dist < 310) {
-          es.state = dist < 240 ? "attack" : "chase";
+        if (!playerSafe && (dist < 310 || squadAlert)) {
+          es.state = dist < 260 ? "attack" : "chase";
           es.dir = dx >= 0 ? 1 : -1;
           const nx = dx / Math.max(1, dist);
           const ny = dy / Math.max(1, dist);
 
-          // Hold medium distance while attacking
+          // Flanking sine-wave weave while chasing/attacking
           const moveScale = dist < 130 ? -0.35 : 1;
+          const weave = Math.sin(time * 2.4 + es.minX) * 0.45;
           es.vx += (nx * es.speed * moveScale - es.vx) * 0.06;
-          es.vy += (ny * es.speed * 0.7 - es.vy) * 0.06;
+          es.vy += (ny * es.speed * 0.7 + weave - es.vy) * 0.06;
 
           if (es.state === "attack") {
             es.fireCooldown -= 1;
             if (es.fireCooldown <= 0) {
-              es.fireCooldown = mission.level === 1 ? 150 : 105;
+              es.fireCooldown = mission.level === 1 ? 140 : mission.level === 2 ? 105 : 85;
               const spd = mission.level === 1 ? 3.8 : 4.8;
+              // Predictive lead targeting based on player velocity
+              const leadT = Math.min(28, dist / spd);
+              const aimX = miniSub.x + miniSub.vx * leadT - es.x;
+              const aimY = miniSub.y + miniSub.vy * leadT - es.y;
+              const aimLen = Math.max(1, Math.hypot(aimX, aimY));
               projectiles.push({
-                x: es.x + nx * 24,
-                y: es.y + ny * 12,
-                vx: nx * spd,
-                vy: ny * spd,
+                x: es.x + (aimX / aimLen) * 24,
+                y: es.y + (aimY / aimLen) * 12,
+                vx: (aimX / aimLen) * spd,
+                vy: (aimY / aimLen) * spd,
                 r: 5.5,
                 life: 240
               });
