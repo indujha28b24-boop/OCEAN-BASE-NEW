@@ -206,6 +206,139 @@
       user-select: none;
       pointer-events: none;
     }
+
+    .mission-panel {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      min-width: 245px;
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: rgba(4, 24, 44, 0.62);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(110, 210, 255, 0.22);
+      color: #d7f3ff;
+      font-size: 12px;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    .mission-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid rgba(110, 210, 255, 0.2);
+      font-weight: 700;
+      color: #8ee3ff;
+    }
+
+    .mission-score {
+      color: #ffd166;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .obj-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 4px 0;
+      color: #cfefff;
+    }
+
+    .obj-row.done {
+      color: #7dff8a;
+    }
+
+    .obj-row.fail {
+      color: #ff7b7b;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 14, 26, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+
+    .modal-overlay.active {
+      display: flex;
+    }
+
+    .modal-card {
+      background: rgba(6, 32, 56, 0.94);
+      border: 1px solid rgba(120, 225, 255, 0.4);
+      border-radius: 18px;
+      padding: 24px 30px;
+      text-align: center;
+      color: #e6f8ff;
+      min-width: 300px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .modal-card h2 {
+      font-size: 22px;
+      color: #7dff8a;
+      margin-bottom: 8px;
+    }
+
+    .modal-card p {
+      font-size: 13px;
+      color: #b7e4f9;
+      margin-bottom: 14px;
+    }
+
+    .modal-stats {
+      display: flex;
+      justify-content: space-around;
+      margin: 14px 0 18px;
+      padding: 10px 0;
+      border-top: 1px solid rgba(110, 210, 255, 0.2);
+      border-bottom: 1px solid rgba(110, 210, 255, 0.2);
+      font-size: 13px;
+    }
+
+    .modal-stats strong {
+      display: block;
+      font-size: 18px;
+      color: #ffd166;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .modal-actions button {
+      background: #0d8abc;
+      color: #ffffff;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+
+    .modal-actions button.secondary {
+      background: rgba(255, 255, 255, 0.14);
+      color: #d7f3ff;
+    }
+
+    .modal-actions button:hover {
+      background: #14a5df;
+    }
+
+    .modal-actions button.secondary:hover {
+      background: rgba(255, 255, 255, 0.24);
+    }
   </style>
 </head>
 <body>
@@ -249,6 +382,36 @@
     <div class="res-status" id="resStatus">Collect crates • Return to base</div>
   </div>
 
+  <div class="mission-panel">
+    <div class="mission-header">
+      <span id="missionTitle">Level 1: Training Mission</span>
+      <span class="mission-score">Score: <span id="scoreVal">0</span></span>
+    </div>
+    <div class="obj-row" id="objCargo">
+      <span>• Deliver cargo to base</span>
+      <span id="objCargoVal">0 / 3</span>
+    </div>
+    <div class="obj-row done" id="objProtect">
+      <span>• Protect sub (Hull ≥ 50%)</span>
+      <span id="objProtectVal">✔</span>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="missionModal">
+    <div class="modal-card">
+      <h2 id="modalTitle">Mission Complete!</h2>
+      <p id="modalSubtitle">Level 2: Deep Reef Run is now unlocked.</p>
+      <div class="modal-stats">
+        <div>Score<strong id="modalScore">0</strong></div>
+        <div>Hull<strong id="modalHull">100%</strong></div>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary" id="replayBtn">Replay</button>
+        <button id="nextLevelBtn">Play Level 2 →</button>
+      </div>
+    </div>
+  </div>
+
   <div class="hint">WASD / Arrows: Drive • Shift: Boost • Space: Sonar Ping • Click: Bubbles</div>
 
   <script>
@@ -272,6 +435,27 @@
     const resStatus = document.getElementById("resStatus");
     const emergencyVignette = document.getElementById("emergencyVignette");
     const emergencyBanner = document.getElementById("emergencyBanner");
+    const missionTitle = document.getElementById("missionTitle");
+    const scoreVal = document.getElementById("scoreVal");
+    const objCargo = document.getElementById("objCargo");
+    const objCargoVal = document.getElementById("objCargoVal");
+    const objProtect = document.getElementById("objProtect");
+    const objProtectVal = document.getElementById("objProtectVal");
+    const missionModal = document.getElementById("missionModal");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalSubtitle = document.getElementById("modalSubtitle");
+    const modalScore = document.getElementById("modalScore");
+    const modalHull = document.getElementById("modalHull");
+    const replayBtn = document.getElementById("replayBtn");
+    const nextLevelBtn = document.getElementById("nextLevelBtn");
+
+    const mission = {
+      level: 1,
+      level2Unlocked: false,
+      targetDelivered: 3,
+      score: 0,
+      complete: false
+    };
 
     const resources = {
       health: 100,
@@ -683,6 +867,65 @@
 
       resStatus.textContent = status;
       resStatus.classList.toggle("warn", warn);
+
+      // Mission HUD update
+      missionTitle.textContent = mission.level === 1 ? "Level 1: Training Mission" : "Level 2: Deep Reef Run";
+      scoreVal.textContent = `${mission.score}`;
+      objCargoVal.textContent = `${resources.delivered} / ${mission.targetDelivered}`;
+      const cargoDone = resources.delivered >= mission.targetDelivered;
+      objCargo.classList.toggle("done", cargoDone);
+
+      const hullSafe = resources.health >= 50;
+      objProtect.classList.toggle("done", hullSafe);
+      objProtect.classList.toggle("fail", !hullSafe);
+      objProtectVal.textContent = hullSafe ? "✔" : "✖";
+
+      if (!mission.complete && cargoDone && hullSafe) {
+        completeMission();
+      }
+    }
+
+    function completeMission() {
+      mission.complete = true;
+      mission.score += 200;
+      paused = true;
+      togglePauseBtn.textContent = "Resume";
+
+      if (mission.level === 1) {
+        mission.level2Unlocked = true;
+        modalTitle.textContent = "Training Complete!";
+        modalSubtitle.textContent = "Level 2: Deep Reef Run is now unlocked.";
+        nextLevelBtn.style.display = "inline-block";
+        nextLevelBtn.textContent = "Play Level 2 →";
+      } else {
+        modalTitle.textContent = "Level 2 Complete!";
+        modalSubtitle.textContent = "Great piloting! You mastered Outpost Thalassa-7.";
+        nextLevelBtn.style.display = "none";
+      }
+
+      modalScore.textContent = `${mission.score}`;
+      modalHull.textContent = `${Math.round(resources.health)}%`;
+      missionModal.classList.add("active");
+    }
+
+    function startLevel(lvl) {
+      mission.level = lvl;
+      mission.targetDelivered = lvl === 1 ? 3 : 5;
+      mission.complete = false;
+      if (lvl === 1) mission.score = 0;
+
+      resources.health = 100;
+      resources.oxygen = 100;
+      resources.fuel = 100;
+      resources.energy = 100;
+      resources.cargo = 0;
+      resources.delivered = 0;
+
+      paused = false;
+      togglePauseBtn.textContent = "Pause";
+      missionModal.classList.remove("active");
+      initScene();
+      updateResourcesHUD();
     }
 
     // Drawing Helpers
@@ -1256,10 +1499,12 @@
         resources.fuel = Math.min(100, resources.fuel + 0.5);
         resources.energy = Math.min(100, resources.energy + 0.5);
         if (resources.cargo > 0) {
-          resources.delivered += resources.cargo;
+          const count = resources.cargo;
+          resources.delivered += count;
+          mission.score += count * 150;
           resources.cargo = 0;
           spawnImpactSparks(miniSub.x, miniSub.y, 10);
-          addFloatingText(miniSub.x, miniSub.y - 28, "CARGO DELIVERED!", "#ffd166");
+          addFloatingText(miniSub.x, miniSub.y - 28, `+${count * 150} DELIVERED!`, "#ffd166");
         }
       }
 
@@ -1370,7 +1615,8 @@
         if (Math.hypot(miniSub.x - kit.x, miniSub.y - kit.y) < miniSub.radius + kit.r + 6) {
           if (resources.health < 100) {
             resources.health = Math.min(100, resources.health + 30);
-            addFloatingText(kit.x, kit.y - 14, "+30 HULL", "#7dff8a");
+            mission.score += 50;
+            addFloatingText(kit.x, kit.y - 14, "+30 HULL • +50", "#7dff8a");
             spawnImpactSparks(kit.x, kit.y, 8);
             repairKits.splice(i, 1);
             setTimeout(() => {
@@ -1397,7 +1643,9 @@
           const dy = miniSub.y - item.y;
           if (Math.hypot(dx, dy) < miniSub.radius + item.r + 6) {
             resources.cargo += 1;
+            mission.score += 100;
             spawnImpactSparks(item.x, item.y, 8);
+            addFloatingText(item.x, item.y - 12, "+100", "#ffd166");
             for (let b = 0; b < 5; b++) {
               spawnBubble(item.x + rand(-8, 8), item.y + rand(-6, 6), rand(2, 4.5), rand(-1, -2));
             }
@@ -1992,6 +2240,11 @@
       for (let i = 0; i < 24; i++) {
         spawnBubble(rand(width * 0.15, width * 0.85), height * 0.84, rand(3, 8.5), rand(-1.2, -2.6));
       }
+    });
+
+    replayBtn.addEventListener("click", () => startLevel(mission.level));
+    nextLevelBtn.addEventListener("click", () => {
+      if (mission.level2Unlocked) startLevel(2);
     });
 
     initScene();
