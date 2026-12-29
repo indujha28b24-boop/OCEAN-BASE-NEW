@@ -468,6 +468,9 @@
     };
     let cargoItems = [];
     let repairKits = [];
+    let movingRocks = [];
+    let barriers = [];
+    let rotators = [];
     let floatingTexts = [];
     let screenShake = 0;
     let damageCooldown = 0;
@@ -731,7 +734,102 @@
       buildFish();
       buildCargo();
       buildRepairKits();
+      buildHazards();
       seedBubbles();
+    }
+
+    function buildHazards() {
+      const spdMult = mission.level === 1 ? 1 : 1.45;
+      movingRocks = [
+        {
+          baseX: width * 0.2,
+          baseY: height * 0.36,
+          x: width * 0.2,
+          y: height * 0.36,
+          r: 20 * base.scale,
+          pattern: "horizontal",
+          amp: 75,
+          speed: 0.9 * spdMult,
+          phase: 0
+        },
+        {
+          baseX: width * 0.78,
+          baseY: height * 0.44,
+          x: width * 0.78,
+          y: height * 0.44,
+          r: 22 * base.scale,
+          pattern: "vertical",
+          amp: 70,
+          speed: 1.05 * spdMult,
+          phase: 1.4
+        },
+        {
+          baseX: width * 0.66,
+          baseY: height * 0.28,
+          x: width * 0.66,
+          y: height * 0.28,
+          r: 17 * base.scale,
+          pattern: "orbit",
+          amp: 42,
+          speed: 1.15 * spdMult,
+          phase: 2.2
+        }
+      ];
+
+      barriers = [
+        {
+          baseX: width * 0.26,
+          baseY: height * 0.6,
+          x: width * 0.26,
+          y: height * 0.6,
+          w: 18,
+          h: 92 * base.scale,
+          pattern: "vertical",
+          amp: 58,
+          speed: 0.85 * spdMult,
+          phase: 0.5
+        },
+        {
+          baseX: width * 0.62,
+          baseY: height * 0.56,
+          x: width * 0.62,
+          y: height * 0.56,
+          w: 96 * base.scale,
+          h: 16,
+          pattern: "horizontal",
+          amp: 68,
+          speed: 0.95 * spdMult,
+          phase: 2.1
+        }
+      ];
+
+      rotators = [
+        {
+          x: width * 0.74,
+          y: height * 0.62,
+          armLen: 52 * base.scale,
+          arms: 3,
+          angle: 0,
+          rotSpeed: 0.018 * spdMult
+        },
+        {
+          x: width * 0.16,
+          y: height * 0.52,
+          armLen: 44 * base.scale,
+          arms: 4,
+          angle: 0.6,
+          rotSpeed: -0.015 * spdMult
+        }
+      ];
+    }
+
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
     }
 
     function buildRepairKits() {
@@ -1209,6 +1307,90 @@
       }
     }
 
+    function drawHazards() {
+      // Moving Rocks
+      for (const mr of movingRocks) {
+        ctx.save();
+        ctx.translate(mr.x, mr.y);
+        ctx.fillStyle = "#3f5363";
+        ctx.strokeStyle = "#1f2e3b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, mr.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Surface highlights / cracks
+        ctx.fillStyle = "rgba(145, 185, 210, 0.25)";
+        ctx.beginPath();
+        ctx.arc(-mr.r * 0.28, -mr.r * 0.28, mr.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Underwater Barriers
+      for (const b of barriers) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.fillStyle = "#263847";
+        ctx.strokeStyle = "#ffb74d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing warning strip inside barrier
+        ctx.fillStyle = "rgba(255, 155, 50, 0.7)";
+        if (b.h > b.w) {
+          for (let yy = -b.h / 2 + 12; yy < b.h / 2 - 8; yy += 22) {
+            ctx.fillRect(-b.w / 2 + 3, yy, b.w - 6, 6);
+          }
+        } else {
+          for (let xx = -b.w / 2 + 12; xx < b.w / 2 - 8; xx += 22) {
+            ctx.fillRect(xx, -b.h / 2 + 3, 6, b.h - 6);
+          }
+        }
+        ctx.restore();
+      }
+
+      // Rotating Obstacles
+      for (const rot of rotators) {
+        ctx.save();
+        ctx.translate(rot.x, rot.y);
+
+        // Blades
+        ctx.strokeStyle = "#ff6b6b";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        for (let a = 0; a < rot.arms; a++) {
+          const ang = rot.angle + (a * Math.PI * 2) / rot.arms;
+          const ex = Math.cos(ang) * rot.armLen;
+          const ey = Math.sin(ang) * rot.armLen;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Center hub
+        ctx.fillStyle = "#2b3e50";
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
     function drawFloatingTexts() {
       ctx.save();
       ctx.font = "bold 13px system-ui, sans-serif";
@@ -1631,6 +1813,78 @@
         spawnBubble(miniSub.x + rand(-18, 12), miniSub.y - 10, rand(2.5, 5.5), rand(-1.1, -2.0));
       }
 
+      // Update & collide with Moving Rocks
+      for (const mr of movingRocks) {
+        if (mr.pattern === "horizontal") {
+          mr.x = mr.baseX + Math.sin(time * mr.speed + mr.phase) * mr.amp;
+        } else if (mr.pattern === "vertical") {
+          mr.y = mr.baseY + Math.sin(time * mr.speed + mr.phase) * mr.amp;
+        } else if (mr.pattern === "orbit") {
+          mr.x = mr.baseX + Math.cos(time * mr.speed + mr.phase) * mr.amp;
+          mr.y = mr.baseY + Math.sin(time * mr.speed + mr.phase) * mr.amp * 0.65;
+        }
+
+        const dx = miniSub.x - mr.x;
+        const dy = miniSub.y - mr.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = miniSub.radius + mr.r;
+        if (dist < minDist && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          miniSub.x = mr.x + nx * minDist;
+          miniSub.y = mr.y + ny * minDist;
+          miniSub.vx = nx * 2.4;
+          miniSub.vy = ny * 2.2;
+          applyDamage(14, mr.x + nx * mr.r, mr.y + ny * mr.r);
+        }
+      }
+
+      // Update & collide with Underwater Barriers (AABB vs Circle)
+      for (const b of barriers) {
+        if (b.pattern === "vertical") {
+          b.y = b.baseY + Math.sin(time * b.speed + b.phase) * b.amp;
+        } else if (b.pattern === "horizontal") {
+          b.x = b.baseX + Math.sin(time * b.speed + b.phase) * b.amp;
+        }
+
+        const halfW = b.w / 2;
+        const halfH = b.h / 2;
+        const closestX = Math.max(b.x - halfW, Math.min(miniSub.x, b.x + halfW));
+        const closestY = Math.max(b.y - halfH, Math.min(miniSub.y, b.y + halfH));
+        const dx = miniSub.x - closestX;
+        const dy = miniSub.y - closestY;
+        const dist = Math.hypot(dx, dy);
+        if (dist < miniSub.radius && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          miniSub.x = closestX + nx * miniSub.radius;
+          miniSub.y = closestY + ny * miniSub.radius;
+          miniSub.vx = nx * 2.5;
+          miniSub.vy = ny * 2.3;
+          applyDamage(12, closestX, closestY);
+        }
+      }
+
+      // Update & collide with Rotating Obstacles
+      for (const rot of rotators) {
+        rot.angle += rot.rotSpeed;
+        for (let a = 0; a < rot.arms; a++) {
+          const ang = rot.angle + (a * Math.PI * 2) / rot.arms;
+          const ex = rot.x + Math.cos(ang) * rot.armLen;
+          const ey = rot.y + Math.sin(ang) * rot.armLen;
+          const d = distToSegment(miniSub.x, miniSub.y, rot.x, rot.y, ex, ey);
+          if (d < miniSub.radius + 7) {
+            const dx = miniSub.x - rot.x;
+            const dy = miniSub.y - rot.y;
+            const len = Math.max(1, Math.hypot(dx, dy));
+            miniSub.vx = (dx / len) * 3.0;
+            miniSub.vy = (dy / len) * 2.8;
+            applyDamage(16, (miniSub.x + ex) * 0.5, (miniSub.y + ey) * 0.5);
+            break;
+          }
+        }
+      }
+
       if (miniSub.hitFlash > 0) {
         miniSub.hitFlash = Math.max(0, miniSub.hitFlash - 0.05);
       }
@@ -1754,6 +2008,90 @@
         ctx.fillStyle = "#19c865";
         ctx.fillRect(-2.5, -6.5, 5, 13);
         ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawHazards() {
+      // Moving Rocks
+      for (const mr of movingRocks) {
+        ctx.save();
+        ctx.translate(mr.x, mr.y);
+        ctx.fillStyle = "#3f5363";
+        ctx.strokeStyle = "#1f2e3b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, mr.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Surface highlights / cracks
+        ctx.fillStyle = "rgba(145, 185, 210, 0.25)";
+        ctx.beginPath();
+        ctx.arc(-mr.r * 0.28, -mr.r * 0.28, mr.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Underwater Barriers
+      for (const b of barriers) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.fillStyle = "#263847";
+        ctx.strokeStyle = "#ffb74d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing warning strip inside barrier
+        ctx.fillStyle = "rgba(255, 155, 50, 0.7)";
+        if (b.h > b.w) {
+          for (let yy = -b.h / 2 + 12; yy < b.h / 2 - 8; yy += 22) {
+            ctx.fillRect(-b.w / 2 + 3, yy, b.w - 6, 6);
+          }
+        } else {
+          for (let xx = -b.w / 2 + 12; xx < b.w / 2 - 8; xx += 22) {
+            ctx.fillRect(xx, -b.h / 2 + 3, 6, b.h - 6);
+          }
+        }
+        ctx.restore();
+      }
+
+      // Rotating Obstacles
+      for (const rot of rotators) {
+        ctx.save();
+        ctx.translate(rot.x, rot.y);
+
+        // Blades
+        ctx.strokeStyle = "#ff6b6b";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        for (let a = 0; a < rot.arms; a++) {
+          const ang = rot.angle + (a * Math.PI * 2) / rot.arms;
+          const ex = Math.cos(ang) * rot.armLen;
+          const ey = Math.sin(ang) * rot.armLen;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Center hub
+        ctx.fillStyle = "#2b3e50";
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
 
         ctx.restore();
       }
@@ -1916,6 +2254,90 @@
         ctx.fillStyle = "#19c865";
         ctx.fillRect(-2.5, -6.5, 5, 13);
         ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawHazards() {
+      // Moving Rocks
+      for (const mr of movingRocks) {
+        ctx.save();
+        ctx.translate(mr.x, mr.y);
+        ctx.fillStyle = "#3f5363";
+        ctx.strokeStyle = "#1f2e3b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, mr.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Surface highlights / cracks
+        ctx.fillStyle = "rgba(145, 185, 210, 0.25)";
+        ctx.beginPath();
+        ctx.arc(-mr.r * 0.28, -mr.r * 0.28, mr.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Underwater Barriers
+      for (const b of barriers) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.fillStyle = "#263847";
+        ctx.strokeStyle = "#ffb74d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing warning strip inside barrier
+        ctx.fillStyle = "rgba(255, 155, 50, 0.7)";
+        if (b.h > b.w) {
+          for (let yy = -b.h / 2 + 12; yy < b.h / 2 - 8; yy += 22) {
+            ctx.fillRect(-b.w / 2 + 3, yy, b.w - 6, 6);
+          }
+        } else {
+          for (let xx = -b.w / 2 + 12; xx < b.w / 2 - 8; xx += 22) {
+            ctx.fillRect(xx, -b.h / 2 + 3, 6, b.h - 6);
+          }
+        }
+        ctx.restore();
+      }
+
+      // Rotating Obstacles
+      for (const rot of rotators) {
+        ctx.save();
+        ctx.translate(rot.x, rot.y);
+
+        // Blades
+        ctx.strokeStyle = "#ff6b6b";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        for (let a = 0; a < rot.arms; a++) {
+          const ang = rot.angle + (a * Math.PI * 2) / rot.arms;
+          const ex = Math.cos(ang) * rot.armLen;
+          const ey = Math.sin(ang) * rot.armLen;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Center hub
+        ctx.fillStyle = "#2b3e50";
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
 
         ctx.restore();
       }
@@ -2097,6 +2519,90 @@
       }
     }
 
+    function drawHazards() {
+      // Moving Rocks
+      for (const mr of movingRocks) {
+        ctx.save();
+        ctx.translate(mr.x, mr.y);
+        ctx.fillStyle = "#3f5363";
+        ctx.strokeStyle = "#1f2e3b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, mr.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Surface highlights / cracks
+        ctx.fillStyle = "rgba(145, 185, 210, 0.25)";
+        ctx.beginPath();
+        ctx.arc(-mr.r * 0.28, -mr.r * 0.28, mr.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Underwater Barriers
+      for (const b of barriers) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.fillStyle = "#263847";
+        ctx.strokeStyle = "#ffb74d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing warning strip inside barrier
+        ctx.fillStyle = "rgba(255, 155, 50, 0.7)";
+        if (b.h > b.w) {
+          for (let yy = -b.h / 2 + 12; yy < b.h / 2 - 8; yy += 22) {
+            ctx.fillRect(-b.w / 2 + 3, yy, b.w - 6, 6);
+          }
+        } else {
+          for (let xx = -b.w / 2 + 12; xx < b.w / 2 - 8; xx += 22) {
+            ctx.fillRect(xx, -b.h / 2 + 3, 6, b.h - 6);
+          }
+        }
+        ctx.restore();
+      }
+
+      // Rotating Obstacles
+      for (const rot of rotators) {
+        ctx.save();
+        ctx.translate(rot.x, rot.y);
+
+        // Blades
+        ctx.strokeStyle = "#ff6b6b";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        for (let a = 0; a < rot.arms; a++) {
+          const ang = rot.angle + (a * Math.PI * 2) / rot.arms;
+          const ex = Math.cos(ang) * rot.armLen;
+          const ey = Math.sin(ang) * rot.armLen;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Center hub
+        ctx.fillStyle = "#2b3e50";
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
     function drawFloatingTexts() {
       ctx.save();
       ctx.font = "bold 13px system-ui, sans-serif";
@@ -2176,6 +2682,7 @@
       drawKelp();
       drawCoral();
       drawSubmarineBase();
+      drawHazards();
       drawCargo();
       drawRepairKits();
       drawMiniSubmarine();
