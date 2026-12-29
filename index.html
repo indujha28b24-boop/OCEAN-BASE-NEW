@@ -474,6 +474,7 @@
     let enemySubs = [];
     let creatures = [];
     let projectiles = [];
+    let refillStations = [];
     let floatingTexts = [];
     let screenShake = 0;
     let damageCooldown = 0;
@@ -739,7 +740,27 @@
       buildRepairKits();
       buildHazards();
       buildEnemies();
+      buildRefillStations();
       seedBubbles();
+    }
+
+    function buildRefillStations() {
+      refillStations = [
+        {
+          x: width * 0.86,
+          y: height * 0.5,
+          r: 20,
+          reserve: 100,
+          label: "O₂/EN"
+        },
+        {
+          x: width * 0.14,
+          y: height * 0.34,
+          r: 20,
+          reserve: 100,
+          label: "O₂/EN"
+        }
+      ];
     }
 
     function buildEnemies() {
@@ -1142,7 +1163,8 @@
 
     function buildRepairKits() {
       repairKits = [];
-      for (let i = 0; i < 2; i++) {
+      const count = mission.level === 1 ? 2 : 1;
+      for (let i = 0; i < count; i++) {
         spawnRepairKit();
       }
     }
@@ -1584,6 +1606,50 @@
       }
     }
 
+    function drawRefillStations() {
+      for (const st of refillStations) {
+        const active = st.reserve > 0;
+        ctx.save();
+        ctx.translate(st.x, st.y);
+
+        // Glow
+        if (active) {
+          const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 40);
+          glow.addColorStop(0, "rgba(56, 232, 255, 0.35)");
+          glow.addColorStop(1, "rgba(56, 232, 255, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, 40, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Station body
+        ctx.fillStyle = active ? "#124e66" : "#2b3942";
+        ctx.strokeStyle = active ? "#38e8ff" : "#566873";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, st.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Reserve arc ring
+        if (st.reserve > 0) {
+          ctx.strokeStyle = "#7dff8a";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, st.r + 6, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * st.reserve) / 100);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = active ? "#d9fbff" : "#80939e";
+        ctx.font = "bold 8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(active ? st.label : "EMPTY", 0, 0);
+        ctx.restore();
+      }
+    }
+
     function drawRepairKits() {
       for (const kit of repairKits) {
         const bob = Math.sin(time * 2.4 + kit.phase) * 4;
@@ -1961,20 +2027,33 @@
         miniSub.vy += ay * accel;
       }
 
-      // Resource consumption
-      resources.oxygen = Math.max(0, resources.oxygen - 0.022);
+      // Resource consumption (increased for strategic management)
+      resources.oxygen = Math.max(0, resources.oxygen - 0.055);
       if (moving) {
-        resources.fuel = Math.max(0, resources.fuel - (miniSub.boosting ? 0.14 : 0.055));
+        resources.fuel = Math.max(0, resources.fuel - (miniSub.boosting ? 0.16 : 0.06));
       }
       if (lightsOn && resources.energy > 0) {
-        resources.energy = Math.max(0, resources.energy - 0.015);
+        resources.energy = Math.max(0, resources.energy - 0.038);
         if (resources.energy === 0) {
           lightsOn = false;
           toggleLightsBtn.textContent = "Lights: Off";
         }
       }
       if (miniSub.boosting) {
-        resources.energy = Math.max(0, resources.energy - 0.09);
+        resources.energy = Math.max(0, resources.energy - 0.18);
+      }
+
+      // Strategic Refill Stations (limited reserve per station)
+      for (const st of refillStations) {
+        if (st.reserve > 0 && Math.hypot(miniSub.x - st.x, miniSub.y - st.y) < st.r + miniSub.radius + 36) {
+          const needO2 = resources.oxygen < 100;
+          const needEn = resources.energy < 100;
+          if (needO2 || needEn) {
+            if (needO2) resources.oxygen = Math.min(100, resources.oxygen + 0.55);
+            if (needEn) resources.energy = Math.min(100, resources.energy + 0.65);
+            st.reserve = Math.max(0, st.reserve - 0.18);
+          }
+        }
       }
 
       // Surface oxygen refill
@@ -2109,9 +2188,6 @@
             addFloatingText(kit.x, kit.y - 14, "+30 HULL • +50", "#7dff8a");
             spawnImpactSparks(kit.x, kit.y, 8);
             repairKits.splice(i, 1);
-            setTimeout(() => {
-              if (repairKits.length < 2) spawnRepairKit();
-            }, 6000);
           }
         }
       }
@@ -2286,6 +2362,50 @@
           ctx.stroke();
         }
 
+        ctx.restore();
+      }
+    }
+
+    function drawRefillStations() {
+      for (const st of refillStations) {
+        const active = st.reserve > 0;
+        ctx.save();
+        ctx.translate(st.x, st.y);
+
+        // Glow
+        if (active) {
+          const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 40);
+          glow.addColorStop(0, "rgba(56, 232, 255, 0.35)");
+          glow.addColorStop(1, "rgba(56, 232, 255, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, 40, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Station body
+        ctx.fillStyle = active ? "#124e66" : "#2b3942";
+        ctx.strokeStyle = active ? "#38e8ff" : "#566873";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, st.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Reserve arc ring
+        if (st.reserve > 0) {
+          ctx.strokeStyle = "#7dff8a";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, st.r + 6, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * st.reserve) / 100);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = active ? "#d9fbff" : "#80939e";
+        ctx.font = "bold 8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(active ? st.label : "EMPTY", 0, 0);
         ctx.restore();
       }
     }
@@ -2532,6 +2652,50 @@
         ctx.beginPath();
         ctx.arc(sx, sy, miniSub.radius + 10, time * 1.5, time * 1.5 + Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawRefillStations() {
+      for (const st of refillStations) {
+        const active = st.reserve > 0;
+        ctx.save();
+        ctx.translate(st.x, st.y);
+
+        // Glow
+        if (active) {
+          const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 40);
+          glow.addColorStop(0, "rgba(56, 232, 255, 0.35)");
+          glow.addColorStop(1, "rgba(56, 232, 255, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, 40, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Station body
+        ctx.fillStyle = active ? "#124e66" : "#2b3942";
+        ctx.strokeStyle = active ? "#38e8ff" : "#566873";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, st.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Reserve arc ring
+        if (st.reserve > 0) {
+          ctx.strokeStyle = "#7dff8a";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, st.r + 6, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * st.reserve) / 100);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = active ? "#d9fbff" : "#80939e";
+        ctx.font = "bold 8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(active ? st.label : "EMPTY", 0, 0);
         ctx.restore();
       }
     }
@@ -2796,6 +2960,50 @@
       }
     }
 
+    function drawRefillStations() {
+      for (const st of refillStations) {
+        const active = st.reserve > 0;
+        ctx.save();
+        ctx.translate(st.x, st.y);
+
+        // Glow
+        if (active) {
+          const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 40);
+          glow.addColorStop(0, "rgba(56, 232, 255, 0.35)");
+          glow.addColorStop(1, "rgba(56, 232, 255, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, 40, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Station body
+        ctx.fillStyle = active ? "#124e66" : "#2b3942";
+        ctx.strokeStyle = active ? "#38e8ff" : "#566873";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, st.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Reserve arc ring
+        if (st.reserve > 0) {
+          ctx.strokeStyle = "#7dff8a";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, st.r + 6, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * st.reserve) / 100);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = active ? "#d9fbff" : "#80939e";
+        ctx.font = "bold 8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(active ? st.label : "EMPTY", 0, 0);
+        ctx.restore();
+      }
+    }
+
     function drawRepairKits() {
       for (const kit of repairKits) {
         const bob = Math.sin(time * 2.4 + kit.phase) * 4;
@@ -2990,6 +3198,7 @@
       drawKelp();
       drawCoral();
       drawSubmarineBase();
+      drawRefillStations();
       drawHazards();
       drawCargo();
       drawRepairKits();
@@ -3014,8 +3223,8 @@
       }
       keys.add(e.code);
 
-      if (e.code === "Space" && !e.repeat && !paused && resources.energy >= 4) {
-        resources.energy = Math.max(0, resources.energy - 4);
+      if (e.code === "Space" && !e.repeat && !paused && resources.energy >= 10) {
+        resources.energy = Math.max(0, resources.energy - 10);
         sonarRings.push({ x: miniSub.x, y: miniSub.y, r: 16, alpha: 0.9 });
         // Sonar disrupts nearby enemies & clears incoming torpedoes
         for (const es of enemySubs) {
