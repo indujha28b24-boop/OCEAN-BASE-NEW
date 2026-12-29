@@ -347,7 +347,9 @@
   <div class="hud">
     <span class="hud-title">Outpost Thalassa-7</span>
     <button id="toggleLights">Lights: On</button>
+    <button id="toggleSound">Sound: On</button>
     <button id="togglePause">Pause</button>
+    <button id="restartBtn">Restart</button>
     <button id="spawnBurst">Bubble Burst</button>
   </div>
 
@@ -423,8 +425,54 @@
     const ctx = canvas.getContext("2d");
 
     const toggleLightsBtn = document.getElementById("toggleLights");
+    const toggleSoundBtn = document.getElementById("toggleSound");
     const togglePauseBtn = document.getElementById("togglePause");
+    const restartBtn = document.getElementById("restartBtn");
     const spawnBurstBtn = document.getElementById("spawnBurst");
+
+    // Lightweight Web Audio API sound effects (no external assets)
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function playTone(freq, duration = 0.14, type = "sine", gainVal = 0.08, endFreq = null) {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        if (endFreq !== null) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), audioCtx.currentTime + duration);
+        }
+        gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (_) {}
+    }
+
+    function playSfx(name) {
+      if (name === "pickup") playTone(520, 0.16, "triangle", 0.09, 780);
+      else if (name === "deliver") {
+        playTone(440, 0.12, "triangle", 0.09, 550);
+        setTimeout(() => playTone(660, 0.2, "triangle", 0.09, 880), 90);
+      } else if (name === "sonar") playTone(880, 0.35, "sine", 0.08, 320);
+      else if (name === "shield") playTone(260, 0.28, "sine", 0.09, 520);
+      else if (name === "hit") playTone(140, 0.22, "sawtooth", 0.1, 48);
+      else if (name === "repair") playTone(400, 0.22, "sine", 0.08, 720);
+      else if (name === "victory") {
+        playTone(523, 0.16, "triangle", 0.09);
+        setTimeout(() => playTone(659, 0.16, "triangle", 0.09), 110);
+        setTimeout(() => playTone(784, 0.28, "triangle", 0.1), 220);
+      } else if (name === "fail") {
+        playTone(220, 0.24, "sawtooth", 0.09, 110);
+        setTimeout(() => playTone(150, 0.35, "sawtooth", 0.09, 70), 160);
+      }
+    }
 
     const o2Bar = document.getElementById("o2Bar");
     const fuelBar = document.getElementById("fuelBar");
@@ -1272,9 +1320,11 @@
       if (shieldTimer > 0) {
         sonarRings.push({ x: miniSub.x, y: miniSub.y, r: miniSub.radius + 8, alpha: 0.7 });
         addFloatingText(miniSub.x, miniSub.y - 26, "SHIELDED!", "#38e8ff");
+        playSfx("shield");
         damageCooldown = 14;
         return;
       }
+      playSfx("hit");
       resources.health = Math.max(0, resources.health - amount);
       damageCooldown = 28;
       miniSub.hitFlash = 1;
@@ -1441,6 +1491,7 @@
     function failMission(reason) {
       mission.complete = true;
       paused = true;
+      playSfx("fail");
       togglePauseBtn.textContent = "Resume";
       modalTitle.textContent = "Mission Failed";
       modalTitle.style.color = "#ff6b6b";
@@ -1455,6 +1506,7 @@
       mission.complete = true;
       mission.score += 200;
       paused = true;
+      playSfx("victory");
       togglePauseBtn.textContent = "Resume";
       modalTitle.style.color = "#7dff8a";
 
@@ -2522,6 +2574,7 @@
           resources.delivered += count;
           mission.score += count * 150;
           resources.cargo = 0;
+          playSfx("deliver");
           spawnImpactSparks(miniSub.x, miniSub.y, 10);
           addFloatingText(miniSub.x, miniSub.y - 28, `+${count * 150} DELIVERED!`, "#ffd166");
         }
@@ -2635,6 +2688,7 @@
           if (resources.health < 100) {
             resources.health = Math.min(100, resources.health + 30);
             mission.score += 50;
+            playSfx("repair");
             addFloatingText(kit.x, kit.y - 14, "+30 HULL • +50", "#7dff8a");
             spawnImpactSparks(kit.x, kit.y, 8);
             repairKits.splice(i, 1);
@@ -2779,6 +2833,7 @@
           if (Math.hypot(dx, dy) < miniSub.radius + item.r + 6) {
             resources.cargo += 1;
             mission.score += 100;
+            playSfx("pickup");
             spawnImpactSparks(item.x, item.y, 8);
             addFloatingText(item.x, item.y - 12, "+100", "#ffd166");
             for (let b = 0; b < 5; b++) {
@@ -4148,11 +4203,13 @@
       if (e.code === "KeyE" && !e.repeat && !paused && resources.energy >= 15 && shieldTimer <= 0) {
         resources.energy = Math.max(0, resources.energy - 15);
         shieldTimer = 210; // ~3.5 seconds
+        playSfx("shield");
         addFloatingText(miniSub.x, miniSub.y - 26, "SHIELD ACTIVE", "#38e8ff");
       }
 
       if (e.code === "Space" && !e.repeat && !paused && resources.energy >= 10) {
         resources.energy = Math.max(0, resources.energy - 10);
+        playSfx("sonar");
         sonarRings.push({ x: miniSub.x, y: miniSub.y, r: 16, alpha: 0.9 });
         // Sonar disrupts nearby enemies & clears incoming torpedoes
         for (const es of enemySubs) {
@@ -4207,10 +4264,17 @@
       toggleLightsBtn.textContent = `Lights: ${lightsOn ? "On" : "Off"}`;
     });
 
+    toggleSoundBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      toggleSoundBtn.textContent = `Sound: ${soundEnabled ? "On" : "Off"}`;
+    });
+
     togglePauseBtn.addEventListener("click", () => {
       paused = !paused;
       togglePauseBtn.textContent = paused ? "Resume" : "Pause";
     });
+
+    restartBtn.addEventListener("click", () => startLevel(mission.level));
 
     spawnBurstBtn.addEventListener("click", () => {
       for (let i = 0; i < 24; i++) {
