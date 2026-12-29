@@ -459,6 +459,7 @@
       level2Unlocked: false,
       level3Unlocked: false,
       level4Unlocked: false,
+      level5Unlocked: false,
       targetDelivered: 3,
       score: 0,
       timeLeft: 90,
@@ -806,7 +807,7 @@
     }
 
     function buildRefillStations() {
-      const startReserve = mission.level >= 4 ? 50 : 65;
+      const startReserve = mission.level >= 5 ? 40 : mission.level >= 4 ? 50 : 65;
       refillStations = [
         {
           x: width * 0.86,
@@ -826,7 +827,7 @@
     }
 
     function buildEnemies() {
-      const spdMult = mission.level === 1 ? 1.15 : mission.level === 2 ? 1.5 : mission.level === 3 ? 1.75 : 1.9;
+      const spdMult = mission.level === 1 ? 1.15 : mission.level === 2 ? 1.5 : mission.level === 3 ? 1.75 : mission.level === 4 ? 1.9 : 2.1;
       projectiles = [];
 
       enemySubs = [
@@ -1147,7 +1148,7 @@
     }
 
     function buildHazards() {
-      const spdMult = mission.level === 1 ? 1.35 : mission.level === 2 ? 1.85 : mission.level === 3 ? 2.25 : 2.4;
+      const spdMult = mission.level === 1 ? 1.35 : mission.level === 2 ? 1.85 : mission.level === 3 ? 2.25 : mission.level === 4 ? 2.4 : 2.6;
       movingRocks = [
         {
           baseX: width * 0.2,
@@ -1415,7 +1416,9 @@
           ? "Level 2: Deep Reef Run"
           : mission.level === 3
           ? "Level 3: Abyssal Gauntlet"
-          : "Level 4: Trench Expedition";
+          : mission.level === 4
+          ? "Level 4: Trench Expedition"
+          : "Level 5: Operation Abyssal Dawn";
       const mins = Math.floor(Math.max(0, mission.timeLeft) / 60);
       const secs = Math.floor(Math.max(0, mission.timeLeft) % 60);
       timerVal.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -1473,9 +1476,15 @@
         modalSubtitle.textContent = "Level 4: Trench Expedition is now unlocked.";
         nextLevelBtn.style.display = "inline-block";
         nextLevelBtn.textContent = "Play Level 4 →";
+      } else if (mission.level === 4) {
+        mission.level5Unlocked = true;
+        modalTitle.textContent = "Level 4 Complete!";
+        modalSubtitle.textContent = "Ultimate Mission Unlocked: Level 5 — Operation Abyssal Dawn!";
+        nextLevelBtn.style.display = "inline-block";
+        nextLevelBtn.textContent = "Ultimate Mission →";
       } else {
-        modalTitle.textContent = "🏆 Campaign Victory!";
-        modalSubtitle.textContent = "All 4 missions complete! You mastered the entire deep-sea campaign.";
+        modalTitle.textContent = "👑 Ultimate Victory!";
+        modalSubtitle.textContent = "You conquered Operation Abyssal Dawn and mastered Outpost Thalassa-7!";
         nextLevelBtn.style.display = "none";
       }
 
@@ -1487,7 +1496,7 @@
     function startLevel(lvl) {
       mission.level = lvl;
       mission.targetDelivered = lvl === 1 ? 3 : lvl === 2 ? 5 : lvl === 3 ? 6 : 8;
-      mission.timeLeft = lvl === 1 ? 90 : lvl === 2 ? 75 : lvl === 3 ? 70 : 85;
+      mission.timeLeft = lvl === 1 ? 90 : lvl === 2 ? 75 : lvl === 3 ? 70 : lvl === 4 ? 85 : 80;
       mission.complete = false;
       if (lvl === 1) mission.score = 0;
 
@@ -4214,6 +4223,7 @@
       if (mission.level === 1 && mission.level2Unlocked) startLevel(2);
       else if (mission.level === 2 && mission.level3Unlocked) startLevel(3);
       else if (mission.level === 3 && mission.level4Unlocked) startLevel(4);
+      else if (mission.level === 4 && mission.level5Unlocked) startLevel(5);
     });
 
     initScene();
