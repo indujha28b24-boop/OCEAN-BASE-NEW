@@ -416,7 +416,7 @@
     </div>
   </div>
 
-  <div class="hint">WASD / Arrows: Drive • Shift: Boost • Space: Sonar Ping • Click: Bubbles</div>
+  <div class="hint">WASD / Arrows: Drive • Shift: Boost • Space: Sonar • E: Shield • Click: Bubbles</div>
 
   <script>
     const canvas = document.getElementById("oceanCanvas");
@@ -488,6 +488,7 @@
     let floatingTexts = [];
     let screenShake = 0;
     let damageCooldown = 0;
+    let shieldTimer = 0;
 
     let width = 0;
     let height = 0;
@@ -1236,6 +1237,12 @@
 
     function applyDamage(amount, hitX, hitY) {
       if (damageCooldown > 0 || amount <= 0) return;
+      if (shieldTimer > 0) {
+        sonarRings.push({ x: miniSub.x, y: miniSub.y, r: miniSub.radius + 8, alpha: 0.7 });
+        addFloatingText(miniSub.x, miniSub.y - 26, "SHIELDED!", "#38e8ff");
+        damageCooldown = 14;
+        return;
+      }
       resources.health = Math.max(0, resources.health - amount);
       damageCooldown = 28;
       miniSub.hitFlash = 1;
@@ -1299,7 +1306,25 @@
       fuelBar.classList.toggle("low", fuel < 25);
       energyBar.classList.toggle("low", energy < 25);
 
+      let hpState = "Optimal";
+      if (hp < 20) {
+        hpBar.style.backgroundColor = "#ff3b3b";
+        hpState = "CRITICAL";
+      } else if (hp < 40) {
+        hpBar.style.backgroundColor = "#ff8533";
+        hpState = "Heavy";
+      } else if (hp < 70) {
+        hpBar.style.backgroundColor = "#ffd166";
+        hpState = "Light";
+      } else {
+        hpBar.style.backgroundColor = "#4cd97b";
+      }
       hpVal.textContent = `${hp}%`;
+      if (hp < 20) {
+        emergencyMsg = "⚠ CRITICAL HULL — ACTIVATE SHIELD (E) OR REPAIR";
+        status = `Hull ${hpState}!`;
+        warn = true;
+      }
       o2Val.textContent = `${o2}%`;
       fuelVal.textContent = `${fuel}%`;
       energyVal.textContent = `${energy}%`;
@@ -2344,8 +2369,10 @@
       }
 
       miniSub.boosting = moving && resources.energy > 1 && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
-      const accel = miniSub.boosting ? 0.42 : 0.24;
-      const maxSpeed = miniSub.boosting ? 6.2 : 3.6;
+      const dmgSpeedMult = resources.health < 20 ? 0.7 : resources.health < 40 ? 0.85 : 1;
+      const accel = (miniSub.boosting ? 0.42 : 0.24) * dmgSpeedMult;
+      const maxSpeed = (miniSub.boosting ? 6.2 : 3.6) * dmgSpeedMult;
+      if (shieldTimer > 0) shieldTimer -= 1;
 
       if (canThrust) {
         miniSub.vx += ax * accel;
@@ -3118,6 +3145,19 @@
         ctx.stroke();
         ctx.restore();
       }
+
+      // Emergency Energy Shield bubble
+      if (shieldTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(56, 232, 255, 0.9)";
+        ctx.fillStyle = "rgba(56, 232, 255, 0.16)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, miniSub.radius + 14 + Math.sin(time * 12) * 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     function drawRefillStations() {
@@ -3872,6 +3912,12 @@
         e.preventDefault();
       }
       keys.add(e.code);
+
+      if (e.code === "KeyE" && !e.repeat && !paused && resources.energy >= 15 && shieldTimer <= 0) {
+        resources.energy = Math.max(0, resources.energy - 15);
+        shieldTimer = 210; // ~3.5 seconds
+        addFloatingText(miniSub.x, miniSub.y - 26, "SHIELD ACTIVE", "#38e8ff");
+      }
 
       if (e.code === "Space" && !e.repeat && !paused && resources.energy >= 10) {
         resources.energy = Math.max(0, resources.energy - 10);
