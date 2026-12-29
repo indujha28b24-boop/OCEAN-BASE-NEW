@@ -471,6 +471,9 @@
     let movingRocks = [];
     let barriers = [];
     let rotators = [];
+    let enemySubs = [];
+    let creatures = [];
+    let projectiles = [];
     let floatingTexts = [];
     let screenShake = 0;
     let damageCooldown = 0;
@@ -735,7 +738,312 @@
       buildCargo();
       buildRepairKits();
       buildHazards();
+      buildEnemies();
       seedBubbles();
+    }
+
+    function buildEnemies() {
+      const spdMult = mission.level === 1 ? 1 : 1.3;
+      projectiles = [];
+
+      enemySubs = [
+        {
+          x: width * 0.82,
+          y: height * 0.3,
+          vx: 0,
+          vy: 0,
+          dir: -1,
+          minX: width * 0.56,
+          maxX: width * 0.9,
+          patrolY: height * 0.3,
+          state: "patrol",
+          fireCooldown: 120,
+          stunTimer: 0,
+          r: 22 * base.scale,
+          speed: 1.55 * spdMult
+        }
+      ];
+
+      if (mission.level >= 2) {
+        enemySubs.push({
+          x: width * 0.16,
+          y: height * 0.28,
+          vx: 0,
+          vy: 0,
+          dir: 1,
+          minX: width * 0.08,
+          maxX: width * 0.36,
+          patrolY: height * 0.28,
+          state: "patrol",
+          fireCooldown: 150,
+          stunTimer: 0,
+          r: 22 * base.scale,
+          speed: 1.7 * spdMult
+        });
+      }
+
+      creatures = [
+        {
+          x: width * 0.24,
+          y: height * 0.68,
+          vx: 0,
+          vy: 0,
+          dir: 1,
+          baseX: width * 0.24,
+          baseY: height * 0.66,
+          state: "patrol",
+          stunTimer: 0,
+          phase: rand(0, Math.PI * 2),
+          r: 20 * base.scale,
+          speed: 1.85 * spdMult
+        },
+        {
+          x: width * 0.84,
+          y: height * 0.66,
+          vx: 0,
+          vy: 0,
+          dir: -1,
+          baseX: width * 0.84,
+          baseY: height * 0.64,
+          state: "patrol",
+          stunTimer: 0,
+          phase: rand(0, Math.PI * 2),
+          r: 20 * base.scale,
+          speed: 1.95 * spdMult
+        }
+      ];
+    }
+
+    function updateEnemies() {
+      if (paused) return;
+
+      const playerSafe = miniSub.dockedNear;
+
+      // Enemy Submarines: Patrol -> Chase -> Attack (Torpedo)
+      for (const es of enemySubs) {
+        if (es.stunTimer > 0) {
+          es.stunTimer -= 1;
+          es.x += es.vx * 0.92;
+          es.y += es.vy * 0.92;
+          es.vx *= 0.92;
+          es.vy *= 0.92;
+          continue;
+        }
+
+        const dx = miniSub.x - es.x;
+        const dy = miniSub.y - es.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (!playerSafe && dist < 310) {
+          es.state = dist < 240 ? "attack" : "chase";
+          es.dir = dx >= 0 ? 1 : -1;
+          const nx = dx / Math.max(1, dist);
+          const ny = dy / Math.max(1, dist);
+
+          // Hold medium distance while attacking
+          const moveScale = dist < 130 ? -0.35 : 1;
+          es.vx += (nx * es.speed * moveScale - es.vx) * 0.06;
+          es.vy += (ny * es.speed * 0.7 - es.vy) * 0.06;
+
+          if (es.state === "attack") {
+            es.fireCooldown -= 1;
+            if (es.fireCooldown <= 0) {
+              es.fireCooldown = mission.level === 1 ? 150 : 105;
+              const spd = mission.level === 1 ? 3.8 : 4.8;
+              projectiles.push({
+                x: es.x + nx * 24,
+                y: es.y + ny * 12,
+                vx: nx * spd,
+                vy: ny * spd,
+                r: 5.5,
+                life: 240
+              });
+            }
+          }
+        } else {
+          es.state = "patrol";
+          if (es.x <= es.minX) es.dir = 1;
+          if (es.x >= es.maxX) es.dir = -1;
+          es.vx += (es.dir * es.speed * 0.75 - es.vx) * 0.05;
+          es.vy += ((es.patrolY + Math.sin(time * 1.2) * 18 - es.y) * 0.04 - es.vy) * 0.1;
+        }
+
+        es.x = Math.max(40, Math.min(width - 40, es.x + es.vx));
+        es.y = Math.max(54, Math.min(getSeabedY(es.x) - 34, es.y + es.vy));
+
+        // Direct ram collision
+        if (dist < es.r + miniSub.radius && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          miniSub.vx = nx * 2.8;
+          miniSub.vy = ny * 2.4;
+          applyDamage(15, (es.x + miniSub.x) * 0.5, (es.y + miniSub.y) * 0.5);
+        }
+      }
+
+      // Enemy Torpedoes
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 1;
+
+        if (Math.random() < 0.35) {
+          spawnBubble(p.x, p.y, rand(1.2, 2.8), rand(-0.4, -0.9));
+        }
+
+        if (p.life <= 0 || p.x < -20 || p.x > width + 20 || p.y < 0 || p.y > height) {
+          projectiles.splice(i, 1);
+          continue;
+        }
+
+        if (Math.hypot(p.x - miniSub.x, p.y - miniSub.y) < p.r + miniSub.radius) {
+          applyDamage(18, p.x, p.y);
+          projectiles.splice(i, 1);
+        }
+      }
+
+      // Dangerous Sea Creatures: Patrol -> Chase -> Lunge Attack
+      for (const cr of creatures) {
+        if (cr.stunTimer > 0) {
+          cr.stunTimer -= 1;
+          cr.x += cr.vx;
+          cr.y += cr.vy;
+          cr.vx *= 0.92;
+          cr.vy *= 0.92;
+          continue;
+        }
+
+        const dx = miniSub.x - cr.x;
+        const dy = miniSub.y - cr.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (!playerSafe && dist < 245) {
+          cr.state = dist < 95 ? "attack" : "chase";
+          cr.dir = dx >= 0 ? 1 : -1;
+          const nx = dx / Math.max(1, dist);
+          const ny = dy / Math.max(1, dist);
+          const mult = cr.state === "attack" ? 1.55 : 1.1;
+          cr.vx += (nx * cr.speed * mult - cr.vx) * 0.08;
+          cr.vy += (ny * cr.speed * mult - cr.vy) * 0.08;
+        } else {
+          cr.state = "patrol";
+          const targetX = cr.baseX + Math.sin(time * 0.7 + cr.phase) * 95;
+          const targetY = cr.baseY + Math.cos(time * 1.1 + cr.phase) * 28;
+          cr.vx += ((targetX - cr.x) * 0.03 - cr.vx) * 0.08;
+          cr.vy += ((targetY - cr.y) * 0.03 - cr.vy) * 0.08;
+          if (Math.abs(cr.vx) > 0.1) cr.dir = cr.vx >= 0 ? 1 : -1;
+        }
+
+        cr.x = Math.max(36, Math.min(width - 36, cr.x + cr.vx));
+        cr.y = Math.max(58, Math.min(getSeabedY(cr.x) - 24, cr.y + cr.vy));
+
+        // Bite / contact attack
+        if (dist < cr.r + miniSub.radius && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          miniSub.vx = nx * 3.0;
+          miniSub.vy = ny * 2.5;
+          cr.vx = -nx * 2.2;
+          cr.vy = -ny * 1.8;
+          applyDamage(15, (cr.x + miniSub.x) * 0.5, (cr.y + miniSub.y) * 0.5);
+        }
+      }
+    }
+
+    function drawEnemies() {
+      // Enemy Submarines
+      for (const es of enemySubs) {
+        ctx.save();
+        ctx.translate(es.x, es.y);
+        ctx.scale(es.dir * base.scale * 0.85, base.scale * 0.85);
+
+        // Propeller
+        const propH = 6 + Math.sin(time * 22) * 4;
+        ctx.strokeStyle = "#d99b9b";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-38, -propH);
+        ctx.lineTo(-38, propH);
+        ctx.stroke();
+
+        // Conning tower
+        ctx.fillStyle = "#5c1a24";
+        ctx.beginPath();
+        ctx.roundRect(-10, -22, 18, 13, 4);
+        ctx.fill();
+
+        // Hull
+        ctx.fillStyle = es.stunTimer > 0 ? "#8a99a8" : "#8b1e2d";
+        ctx.strokeStyle = "#2b0a0e";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 36, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing red visor
+        ctx.fillStyle = es.state === "attack" ? "#ff3b3b" : "#ff8a80";
+        ctx.beginPath();
+        ctx.arc(21, -1, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // Torpedoes
+      for (const p of projectiles) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = "#ff4d4d";
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffe082";
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Dangerous Sea Creatures (Predator Sharks)
+      for (const cr of creatures) {
+        const wag = Math.sin(time * (cr.state === "attack" ? 13 : 6) + cr.phase) * 7;
+        ctx.save();
+        ctx.translate(cr.x, cr.y);
+        ctx.scale(cr.dir * base.scale * 0.9, base.scale * 0.9);
+
+        // Tail fin
+        ctx.fillStyle = cr.stunTimer > 0 ? "#7c8e9e" : "#2e4057";
+        ctx.beginPath();
+        ctx.moveTo(-24, 0);
+        ctx.lineTo(-40, -11 + wag * 0.5);
+        ctx.lineTo(-40, 11 + wag * 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dorsal fin
+        ctx.beginPath();
+        ctx.moveTo(-6, -10);
+        ctx.lineTo(2, -24);
+        ctx.lineTo(12, -8);
+        ctx.closePath();
+        ctx.fill();
+
+        // Body
+        ctx.fillStyle = cr.state === "attack" ? "#4b2c40" : "#34495e";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 26, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glowing eye
+        ctx.fillStyle = cr.state === "patrol" ? "#ffd166" : "#ff4d4d";
+        ctx.beginPath();
+        ctx.arc(15, -3, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
     }
 
     function buildHazards() {
@@ -2685,6 +2993,8 @@
       drawHazards();
       drawCargo();
       drawRepairKits();
+      updateEnemies();
+      drawEnemies();
       drawMiniSubmarine();
       drawEffects();
       drawFloatingTexts();
@@ -2707,6 +3017,28 @@
       if (e.code === "Space" && !e.repeat && !paused && resources.energy >= 4) {
         resources.energy = Math.max(0, resources.energy - 4);
         sonarRings.push({ x: miniSub.x, y: miniSub.y, r: 16, alpha: 0.9 });
+        // Sonar disrupts nearby enemies & clears incoming torpedoes
+        for (const es of enemySubs) {
+          const dx = es.x - miniSub.x;
+          const dy = es.y - miniSub.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 190 && d > 1) {
+            es.stunTimer = 65;
+            es.vx = (dx / d) * 3.2;
+            es.vy = (dy / d) * 2.4;
+          }
+        }
+        for (const cr of creatures) {
+          const dx = cr.x - miniSub.x;
+          const dy = cr.y - miniSub.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 190 && d > 1) {
+            cr.stunTimer = 65;
+            cr.vx = (dx / d) * 3.6;
+            cr.vy = (dy / d) * 2.6;
+          }
+        }
+        projectiles = projectiles.filter((p) => Math.hypot(p.x - miniSub.x, p.y - miniSub.y) > 170);
         for (let i = 0; i < 6; i++) {
           spawnBubble(miniSub.x + rand(-18, 18), miniSub.y + rand(-10, 10), rand(2, 5), rand(-1.0, -2.0));
         }
