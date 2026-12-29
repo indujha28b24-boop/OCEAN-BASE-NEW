@@ -71,6 +71,84 @@
       transform: scale(0.96);
     }
 
+    .resources {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 210px;
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: rgba(4, 24, 44, 0.62);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(110, 210, 255, 0.22);
+      color: #d7f3ff;
+      font-size: 12px;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    .res-row {
+      display: grid;
+      grid-template-columns: 52px 1fr 38px;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .res-label {
+      color: #a6e3ff;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .res-bar {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    .res-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 999px;
+      transition: width 0.1s linear, background-color 0.2s;
+    }
+
+    .res-fill.oxygen { background: #38e8ff; }
+    .res-fill.fuel { background: #ffb74d; }
+    .res-fill.energy { background: #7dff8a; }
+    .res-fill.low { background: #ff5c5c !important; }
+
+    .res-val {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: #e9f9ff;
+    }
+
+    .res-cargo {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 2px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(110, 210, 255, 0.2);
+      font-weight: 600;
+    }
+
+    .res-status {
+      font-size: 11px;
+      color: #7ee8fa;
+      text-align: center;
+      min-height: 14px;
+    }
+
+    .res-status.warn {
+      color: #ff8f70;
+    }
+
     .hint {
       position: fixed;
       bottom: 14px;
@@ -92,6 +170,29 @@
     <button id="spawnBurst">Bubble Burst</button>
   </div>
 
+  <div class="resources" id="resourceHud">
+    <div class="res-row">
+      <span class="res-label">O₂</span>
+      <div class="res-bar"><div class="res-fill oxygen" id="o2Bar"></div></div>
+      <span class="res-val" id="o2Val">100%</span>
+    </div>
+    <div class="res-row">
+      <span class="res-label">Fuel</span>
+      <div class="res-bar"><div class="res-fill fuel" id="fuelBar"></div></div>
+      <span class="res-val" id="fuelVal">100%</span>
+    </div>
+    <div class="res-row">
+      <span class="res-label">Energy</span>
+      <div class="res-bar"><div class="res-fill energy" id="energyBar"></div></div>
+      <span class="res-val" id="energyVal">100%</span>
+    </div>
+    <div class="res-cargo">
+      <span>Cargo: <span id="cargoVal">0 / 5</span></span>
+      <span style="color:#ffd166;">Delivered: <span id="deliveredVal">0</span></span>
+    </div>
+    <div class="res-status" id="resStatus">Collect crates • Return to base</div>
+  </div>
+
   <div class="hint">WASD / Arrows: Drive • Shift: Boost • Space: Sonar Ping • Click: Bubbles</div>
 
   <script>
@@ -101,6 +202,26 @@
     const toggleLightsBtn = document.getElementById("toggleLights");
     const togglePauseBtn = document.getElementById("togglePause");
     const spawnBurstBtn = document.getElementById("spawnBurst");
+
+    const o2Bar = document.getElementById("o2Bar");
+    const fuelBar = document.getElementById("fuelBar");
+    const energyBar = document.getElementById("energyBar");
+    const o2Val = document.getElementById("o2Val");
+    const fuelVal = document.getElementById("fuelVal");
+    const energyVal = document.getElementById("energyVal");
+    const cargoVal = document.getElementById("cargoVal");
+    const deliveredVal = document.getElementById("deliveredVal");
+    const resStatus = document.getElementById("resStatus");
+
+    const resources = {
+      oxygen: 100,
+      fuel: 100,
+      energy: 100,
+      cargo: 0,
+      cargoMax: 5,
+      delivered: 0
+    };
+    let cargoItems = [];
 
     let width = 0;
     let height = 0;
@@ -359,7 +480,74 @@
       buildParticles();
       buildRocksAndFlora();
       buildFish();
+      buildCargo();
       seedBubbles();
+    }
+
+    function buildCargo() {
+      cargoItems = [];
+      for (let i = 0; i < 6; i++) {
+        spawnCargoItem();
+      }
+    }
+
+    function spawnCargoItem() {
+      let cx = rand(70, width - 70);
+      // Keep cargo away from directly inside the base dome
+      if (Math.abs(cx - base.x) < 150 * base.scale) {
+        cx = cx < base.x ? Math.max(60, base.x - 190 * base.scale) : Math.min(width - 60, base.x + 190 * base.scale);
+      }
+      const floorY = getSeabedY(cx);
+      const cy = Math.random() > 0.35 ? floorY - 16 : rand(height * 0.25, floorY - 60);
+      cargoItems.push({
+        x: cx,
+        y: cy,
+        r: 12,
+        phase: rand(0, Math.PI * 2),
+        type: Math.random() > 0.45 ? "crate" : "crystal"
+      });
+    }
+
+    function updateResourcesHUD() {
+      const o2 = Math.round(resources.oxygen);
+      const fuel = Math.round(resources.fuel);
+      const energy = Math.round(resources.energy);
+
+      o2Bar.style.width = `${o2}%`;
+      fuelBar.style.width = `${fuel}%`;
+      energyBar.style.width = `${energy}%`;
+
+      o2Bar.classList.toggle("low", o2 < 25);
+      fuelBar.classList.toggle("low", fuel < 25);
+      energyBar.classList.toggle("low", energy < 25);
+
+      o2Val.textContent = `${o2}%`;
+      fuelVal.textContent = `${fuel}%`;
+      energyVal.textContent = `${energy}%`;
+      cargoVal.textContent = `${resources.cargo} / ${resources.cargoMax}`;
+      deliveredVal.textContent = `${resources.delivered}`;
+
+      let status = "Collect crates • Return to base";
+      let warn = false;
+      if (miniSub.dockedNear) {
+        status = "Docked — Recharging & unloading";
+      } else if (miniSub.y < 72) {
+        status = "Near surface — Refilling O₂";
+      } else if (resources.oxygen < 25) {
+        status = "Low Oxygen! Return to base or surface";
+        warn = true;
+      } else if (resources.fuel < 25) {
+        status = "Low Fuel! Return to base";
+        warn = true;
+      } else if (resources.energy < 25) {
+        status = "Low Energy! Return to base";
+        warn = true;
+      } else if (resources.cargo >= resources.cargoMax) {
+        status = "Cargo full! Return to base to unload";
+      }
+
+      resStatus.textContent = status;
+      resStatus.classList.toggle("warn", warn);
     }
 
     // Drawing Helpers
@@ -836,19 +1024,55 @@
       if (moveUp) ay -= 1;
       if (moveDown) ay += 1;
 
-      const moving = ax !== 0 || ay !== 0;
+      const canThrust = resources.fuel > 0;
+      const moving = canThrust && (ax !== 0 || ay !== 0);
       if (ax !== 0 && ay !== 0) {
         const inv = 1 / Math.SQRT2;
         ax *= inv;
         ay *= inv;
       }
 
-      miniSub.boosting = moving && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+      miniSub.boosting = moving && resources.energy > 1 && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
       const accel = miniSub.boosting ? 0.42 : 0.24;
       const maxSpeed = miniSub.boosting ? 6.2 : 3.6;
 
-      miniSub.vx += ax * accel;
-      miniSub.vy += ay * accel;
+      if (canThrust) {
+        miniSub.vx += ax * accel;
+        miniSub.vy += ay * accel;
+      }
+
+      // Resource consumption
+      resources.oxygen = Math.max(0, resources.oxygen - 0.022);
+      if (moving) {
+        resources.fuel = Math.max(0, resources.fuel - (miniSub.boosting ? 0.14 : 0.055));
+      }
+      if (lightsOn && resources.energy > 0) {
+        resources.energy = Math.max(0, resources.energy - 0.015);
+        if (resources.energy === 0) {
+          lightsOn = false;
+          toggleLightsBtn.textContent = "Lights: Off";
+        }
+      }
+      if (miniSub.boosting) {
+        resources.energy = Math.max(0, resources.energy - 0.09);
+      }
+
+      // Surface oxygen refill
+      if (miniSub.y < 72) {
+        resources.oxygen = Math.min(100, resources.oxygen + 0.35);
+      }
+
+      // Docked at base: recharge all resources & unload cargo
+      if (miniSub.dockedNear) {
+        resources.oxygen = Math.min(100, resources.oxygen + 0.5);
+        resources.fuel = Math.min(100, resources.fuel + 0.5);
+        resources.energy = Math.min(100, resources.energy + 0.5);
+        if (resources.cargo > 0) {
+          resources.delivered += resources.cargo;
+          resources.cargo = 0;
+          spawnImpactSparks(miniSub.x, miniSub.y, 10);
+        }
+      }
 
       // Water drag / inertia
       const drag = moving ? 0.93 : 0.91;
@@ -954,6 +1178,26 @@
         miniSub.hitFlash = Math.max(0, miniSub.hitFlash - 0.05);
       }
 
+      // Cargo collection collision check
+      if (resources.cargo < resources.cargoMax) {
+        for (let i = cargoItems.length - 1; i >= 0; i--) {
+          const item = cargoItems[i];
+          const dx = miniSub.x - item.x;
+          const dy = miniSub.y - item.y;
+          if (Math.hypot(dx, dy) < miniSub.radius + item.r + 6) {
+            resources.cargo += 1;
+            spawnImpactSparks(item.x, item.y, 8);
+            for (let b = 0; b < 5; b++) {
+              spawnBubble(item.x + rand(-8, 8), item.y + rand(-6, 6), rand(2, 4.5), rand(-1, -2));
+            }
+            cargoItems.splice(i, 1);
+            setTimeout(() => {
+              if (cargoItems.length < 6) spawnCargoItem();
+            }, 1800);
+          }
+        }
+      }
+
       // Propeller bubble trail scaled by speed
       const bubbleChance = moving ? (miniSub.boosting ? 0.78 : 0.48) : 0.16;
       if (Math.random() < bubbleChance) {
@@ -963,6 +1207,65 @@
           rand(1.8, miniSub.boosting ? 5.6 : 4.2),
           rand(-0.5, -1.4)
         );
+      }
+      updateResourcesHUD();
+    }
+
+    function drawCargo() {
+      for (const item of cargoItems) {
+        const bob = Math.sin(time * 2.1 + item.phase) * 4;
+        const x = item.x;
+        const y = item.y + bob;
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Soft pulsing glow
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        if (item.type === "crate") {
+          glow.addColorStop(0, "rgba(255, 209, 102, 0.5)");
+          glow.addColorStop(1, "rgba(255, 209, 102, 0)");
+        } else {
+          glow.addColorStop(0, "rgba(114, 239, 221, 0.55)");
+          glow.addColorStop(1, "rgba(114, 239, 221, 0)");
+        }
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (item.type === "crate") {
+          ctx.fillStyle = "#f4a261";
+          ctx.strokeStyle = "#5c3415";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(-10, -10, 20, 20, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = "#ffe5b4";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(-7, -7);
+          ctx.lineTo(7, 7);
+          ctx.moveTo(7, -7);
+          ctx.lineTo(-7, 7);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "#72efdd";
+          ctx.strokeStyle = "#0a5c6b";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(0, -12);
+          ctx.lineTo(9, 0);
+          ctx.lineTo(0, 12);
+          ctx.lineTo(-9, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        ctx.restore();
       }
     }
 
@@ -1250,6 +1553,7 @@
       drawKelp();
       drawCoral();
       drawSubmarineBase();
+      drawCargo();
       drawMiniSubmarine();
       drawEffects();
       drawBubbles();
@@ -1266,7 +1570,8 @@
       }
       keys.add(e.code);
 
-      if (e.code === "Space" && !e.repeat && !paused) {
+      if (e.code === "Space" && !e.repeat && !paused && resources.energy >= 4) {
+        resources.energy = Math.max(0, resources.energy - 4);
         sonarRings.push({ x: miniSub.x, y: miniSub.y, r: 16, alpha: 0.9 });
         for (let i = 0; i < 6; i++) {
           spawnBubble(miniSub.x + rand(-18, 18), miniSub.y + rand(-10, 10), rand(2, 5), rand(-1.0, -2.0));
