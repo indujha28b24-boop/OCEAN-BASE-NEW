@@ -486,6 +486,8 @@
     let mines = [];
     let currents = [];
     let dangerZones = [];
+    let enemyZones = [];
+    let damagedStructures = [];
     let floatingTexts = [];
     let screenShake = 0;
     let damageCooldown = 0;
@@ -790,6 +792,16 @@
       dangerZones = [
         { x: width * 0.64, w: 72, h: 120 },
         { x: width * 0.18, w: 66, h: 105 }
+      ];
+
+      enemyZones = [
+        { x: width * 0.75, y: height * 0.34, r: 115, label: "HOSTILE ZONE A" },
+        { x: width * 0.22, y: height * 0.66, r: 95, label: "HOSTILE ZONE B" }
+      ];
+
+      damagedStructures = [
+        { x: width * 0.56, y: getSeabedY(width * 0.56) + 8, w: 46, h: 64, tilt: 0.22 },
+        { x: width * 0.86, y: getSeabedY(width * 0.86) + 10, w: 58, h: 42, tilt: -0.18 }
       ];
     }
 
@@ -1953,6 +1965,52 @@
     }
 
     function drawAbyssHazards() {
+      // Multiple Enemy Zones (tactical perimeter rings)
+      for (const ez of enemyZones) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 70, 70, 0.35)";
+        ctx.fillStyle = "rgba(255, 35, 35, 0.06)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.arc(ez.x, ez.y, ez.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "rgba(255, 130, 130, 0.65)";
+        ctx.font = "bold 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(ez.label, ez.x, ez.y - ez.r + 14);
+        ctx.restore();
+      }
+
+      // Damaged Ocean Structures (tilted cracked steel bulkheads)
+      for (const ds of damagedStructures) {
+        ctx.save();
+        ctx.translate(ds.x, ds.y);
+        ctx.rotate(ds.tilt);
+        ctx.fillStyle = "#1c2c38";
+        ctx.strokeStyle = "#3c5466";
+        ctx.lineWidth = 2;
+        ctx.fillRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+        ctx.strokeRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+
+        // Glowing fracture / rust scar
+        ctx.strokeStyle = "rgba(255, 120, 60, 0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-ds.w * 0.2, -ds.h * 0.8);
+        ctx.lineTo(ds.w * 0.05, -ds.h * 0.48);
+        ctx.lineTo(-ds.w * 0.1, -ds.h * 0.2);
+        ctx.stroke();
+        ctx.restore();
+
+        if (!paused && Math.random() < 0.06) {
+          spawnBubble(ds.x + rand(-10, 10), ds.y - ds.h * 0.6, rand(1.5, 3.5), rand(-1, -1.8));
+        }
+      }
+
       // Strong Currents
       for (const c of currents) {
         ctx.save();
@@ -2854,6 +2912,52 @@
     }
 
     function drawAbyssHazards() {
+      // Multiple Enemy Zones (tactical perimeter rings)
+      for (const ez of enemyZones) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 70, 70, 0.35)";
+        ctx.fillStyle = "rgba(255, 35, 35, 0.06)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.arc(ez.x, ez.y, ez.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "rgba(255, 130, 130, 0.65)";
+        ctx.font = "bold 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(ez.label, ez.x, ez.y - ez.r + 14);
+        ctx.restore();
+      }
+
+      // Damaged Ocean Structures (tilted cracked steel bulkheads)
+      for (const ds of damagedStructures) {
+        ctx.save();
+        ctx.translate(ds.x, ds.y);
+        ctx.rotate(ds.tilt);
+        ctx.fillStyle = "#1c2c38";
+        ctx.strokeStyle = "#3c5466";
+        ctx.lineWidth = 2;
+        ctx.fillRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+        ctx.strokeRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+
+        // Glowing fracture / rust scar
+        ctx.strokeStyle = "rgba(255, 120, 60, 0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-ds.w * 0.2, -ds.h * 0.8);
+        ctx.lineTo(ds.w * 0.05, -ds.h * 0.48);
+        ctx.lineTo(-ds.w * 0.1, -ds.h * 0.2);
+        ctx.stroke();
+        ctx.restore();
+
+        if (!paused && Math.random() < 0.06) {
+          spawnBubble(ds.x + rand(-10, 10), ds.y - ds.h * 0.6, rand(1.5, 3.5), rand(-1, -1.8));
+        }
+      }
+
       // Strong Currents
       for (const c of currents) {
         ctx.save();
@@ -3245,6 +3349,52 @@
     }
 
     function drawAbyssHazards() {
+      // Multiple Enemy Zones (tactical perimeter rings)
+      for (const ez of enemyZones) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 70, 70, 0.35)";
+        ctx.fillStyle = "rgba(255, 35, 35, 0.06)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.arc(ez.x, ez.y, ez.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "rgba(255, 130, 130, 0.65)";
+        ctx.font = "bold 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(ez.label, ez.x, ez.y - ez.r + 14);
+        ctx.restore();
+      }
+
+      // Damaged Ocean Structures (tilted cracked steel bulkheads)
+      for (const ds of damagedStructures) {
+        ctx.save();
+        ctx.translate(ds.x, ds.y);
+        ctx.rotate(ds.tilt);
+        ctx.fillStyle = "#1c2c38";
+        ctx.strokeStyle = "#3c5466";
+        ctx.lineWidth = 2;
+        ctx.fillRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+        ctx.strokeRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+
+        // Glowing fracture / rust scar
+        ctx.strokeStyle = "rgba(255, 120, 60, 0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-ds.w * 0.2, -ds.h * 0.8);
+        ctx.lineTo(ds.w * 0.05, -ds.h * 0.48);
+        ctx.lineTo(-ds.w * 0.1, -ds.h * 0.2);
+        ctx.stroke();
+        ctx.restore();
+
+        if (!paused && Math.random() < 0.06) {
+          spawnBubble(ds.x + rand(-10, 10), ds.y - ds.h * 0.6, rand(1.5, 3.5), rand(-1, -1.8));
+        }
+      }
+
       // Strong Currents
       for (const c of currents) {
         ctx.save();
@@ -3637,6 +3787,52 @@
     }
 
     function drawAbyssHazards() {
+      // Multiple Enemy Zones (tactical perimeter rings)
+      for (const ez of enemyZones) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 70, 70, 0.35)";
+        ctx.fillStyle = "rgba(255, 35, 35, 0.06)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.arc(ez.x, ez.y, ez.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "rgba(255, 130, 130, 0.65)";
+        ctx.font = "bold 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(ez.label, ez.x, ez.y - ez.r + 14);
+        ctx.restore();
+      }
+
+      // Damaged Ocean Structures (tilted cracked steel bulkheads)
+      for (const ds of damagedStructures) {
+        ctx.save();
+        ctx.translate(ds.x, ds.y);
+        ctx.rotate(ds.tilt);
+        ctx.fillStyle = "#1c2c38";
+        ctx.strokeStyle = "#3c5466";
+        ctx.lineWidth = 2;
+        ctx.fillRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+        ctx.strokeRect(-ds.w / 2, -ds.h, ds.w, ds.h);
+
+        // Glowing fracture / rust scar
+        ctx.strokeStyle = "rgba(255, 120, 60, 0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-ds.w * 0.2, -ds.h * 0.8);
+        ctx.lineTo(ds.w * 0.05, -ds.h * 0.48);
+        ctx.lineTo(-ds.w * 0.1, -ds.h * 0.2);
+        ctx.stroke();
+        ctx.restore();
+
+        if (!paused && Math.random() < 0.06) {
+          spawnBubble(ds.x + rand(-10, 10), ds.y - ds.h * 0.6, rand(1.5, 3.5), rand(-1, -1.8));
+        }
+      }
+
       // Strong Currents
       for (const c of currents) {
         ctx.save();
