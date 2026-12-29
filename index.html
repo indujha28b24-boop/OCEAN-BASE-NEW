@@ -806,19 +806,20 @@
     }
 
     function buildRefillStations() {
+      const startReserve = mission.level >= 4 ? 50 : 65;
       refillStations = [
         {
           x: width * 0.86,
           y: height * 0.5,
           r: 20,
-          reserve: 100,
+          reserve: startReserve,
           label: "O₂/EN"
         },
         {
           x: width * 0.14,
           y: height * 0.34,
           r: 20,
-          reserve: 100,
+          reserve: startReserve,
           label: "O₂/EN"
         }
       ];
@@ -1241,7 +1242,7 @@
 
     function buildRepairKits() {
       repairKits = [];
-      const count = mission.level === 1 ? 2 : 1;
+      const count = mission.level <= 2 ? 1 : 0;
       for (let i = 0; i < count; i++) {
         spawnRepairKit();
       }
@@ -2465,7 +2466,7 @@
 
       // Resource consumption (increased for strategic management + cargo weight penalty)
       const weightMult = 1 + resources.cargo * 0.14;
-      resources.oxygen = Math.max(0, resources.oxygen - 0.055);
+      resources.oxygen = Math.max(0, resources.oxygen - 0.068);
       if (resources.oxygen <= 0 && !mission.complete) {
         failMission("Oxygen depleted! Manage your air supply and refill stations.");
       }
@@ -2503,7 +2504,7 @@
 
       // Docked at base: recharge all resources, slowly repair hull & unload cargo
       if (miniSub.dockedNear) {
-        resources.health = Math.min(100, resources.health + 0.18);
+        resources.health = Math.min(100, resources.health + 0.1);
         resources.oxygen = Math.min(100, resources.oxygen + 0.5);
         resources.fuel = Math.min(100, resources.fuel + 0.5);
         resources.energy = Math.min(100, resources.energy + 0.5);
