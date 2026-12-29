@@ -506,6 +506,9 @@
     let corals = [];
     let kelp = [];
     let rocks = [];
+    let ruins = [];
+    let glowPlants = [];
+    let jellyfish = [];
     let floorProfile = [];
     let backFloorProfile = [];
 
@@ -742,6 +745,7 @@
       buildRays();
       buildParticles();
       buildRocksAndFlora();
+      buildDeepSeaEnvironment();
       buildFish();
       buildCargo();
       buildRepairKits();
@@ -1402,12 +1406,163 @@
     }
 
     // Drawing Helpers
+    function buildDeepSeaEnvironment() {
+      // Sunken ancient ruins / broken columns
+      ruins = [
+        { x: width * 0.14, h: 72, w: 18, tilt: -0.06, broken: true },
+        { x: width * 0.19, h: 98, w: 20, tilt: 0.02, broken: false },
+        { x: width * 0.72, h: 86, w: 20, tilt: 0.05, broken: true },
+        { x: width * 0.77, h: 108, w: 22, tilt: -0.02, broken: false },
+        { x: width * 0.88, h: 64, w: 16, tilt: 0.08, broken: true }
+      ];
+
+      // Bioluminescent glowing plants
+      const colors = ["#38f9d7", "#ff66c4", "#72efdd", "#a8ff78", "#56ccf2"];
+      glowPlants = [];
+      for (let i = 0; i < 14; i++) {
+        const gx = rand(25, width - 25);
+        if (Math.abs(gx - base.x) < 135 * base.scale) continue;
+        glowPlants.push({
+          x: gx,
+          y: getSeabedY(gx) + 4,
+          h: rand(22, 46) * base.scale,
+          color: colors[i % colors.length],
+          phase: rand(0, Math.PI * 2)
+        });
+      }
+
+      // Ambient bioluminescent jellyfish
+      jellyfish = [];
+      for (let i = 0; i < 5; i++) {
+        jellyfish.push({
+          x: rand(60, width - 60),
+          y: rand(height * 0.18, height * 0.65),
+          r: rand(10, 16),
+          color: i % 2 === 0 ? "#80ffdb" : "#e0aaff",
+          phase: rand(0, Math.PI * 2),
+          vy: rand(-0.18, -0.35)
+        });
+      }
+    }
+
+    function drawRuins() {
+      ctx.save();
+      for (const r of ruins) {
+        const ry = getSeabedY(r.x) + 8;
+        ctx.save();
+        ctx.translate(r.x, ry);
+        ctx.rotate(r.tilt);
+
+        // Column body
+        ctx.fillStyle = "#162a38";
+        ctx.strokeStyle = "rgba(90, 145, 170, 0.2)";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(-r.w / 2, -r.h, r.w, r.h);
+        ctx.strokeRect(-r.w / 2, -r.h, r.w, r.h);
+
+        // Base & cap
+        ctx.fillStyle = "#1e3747";
+        ctx.fillRect(-r.w * 0.7, -10, r.w * 1.4, 10);
+        if (!r.broken) {
+          ctx.fillRect(-r.w * 0.7, -r.h - 8, r.w * 1.4, 8);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function drawGlowPlants() {
+      ctx.save();
+      for (const gp of glowPlants) {
+        const pulse = 0.65 + Math.sin(time * 2.1 + gp.phase) * 0.35;
+        const sway = Math.sin(time * 1.3 + gp.phase) * 6;
+        const tipX = gp.x + sway;
+        const tipY = gp.y - gp.h;
+
+        // Stem
+        ctx.strokeStyle = "rgba(28, 120, 110, 0.7)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(gp.x, gp.y);
+        ctx.quadraticCurveTo(gp.x + sway * 0.4, gp.y - gp.h * 0.5, tipX, tipY);
+        ctx.stroke();
+
+        // Bioluminescent bulb glow
+        const glow = ctx.createRadialGradient(tipX, tipY, 1, tipX, tipY, 20);
+        glow.addColorStop(0, gp.color);
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.globalAlpha = 0.45 * pulse;
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 20, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = gp.color;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    function drawJellyfish() {
+      for (const jf of jellyfish) {
+        if (!paused) {
+          jf.y += jf.vy + Math.sin(time * 1.4 + jf.phase) * 0.15;
+          jf.x += Math.sin(time * 0.7 + jf.phase) * 0.25;
+          if (jf.y < -30) jf.y = height * 0.72;
+        }
+
+        const pulse = Math.sin(time * 3.2 + jf.phase) * 2.2;
+        ctx.save();
+        ctx.translate(jf.x, jf.y);
+
+        // Soft aura
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, jf.r * 2.3);
+        glow.addColorStop(0, "rgba(160, 240, 255, 0.26)");
+        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, jf.r * 2.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tentacles
+        ctx.strokeStyle = jf.color;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.3;
+        for (let t = -2; t <= 2; t++) {
+          ctx.beginPath();
+          ctx.moveTo(t * 3.5, 2);
+          ctx.quadraticCurveTo(
+            t * 4.5 + Math.sin(time * 2.8 + jf.phase + t) * 4,
+            jf.r * 1.1,
+            t * 3.2,
+            jf.r * 1.9
+          );
+          ctx.stroke();
+        }
+
+        // Bell
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = jf.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, jf.r + pulse * 0.4, jf.r * 0.68 - pulse * 0.25, 0, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     function drawBackground() {
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, "#0b6e99");
-      grad.addColorStop(0.22, "#074b73");
-      grad.addColorStop(0.55, "#042c4c");
-      grad.addColorStop(1, "#021526");
+      grad.addColorStop(0, "#052d47");
+      grad.addColorStop(0.28, "#031e33");
+      grad.addColorStop(0.62, "#021324");
+      grad.addColorStop(1, "#010812");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
@@ -3244,8 +3399,11 @@
       drawSunRays();
       drawDistantRidge();
       drawParticles();
+      drawJellyfish();
       drawFish();
+      drawRuins();
       drawSeabed();
+      drawGlowPlants();
       drawKelp();
       drawCoral();
       drawSubmarineBase();
