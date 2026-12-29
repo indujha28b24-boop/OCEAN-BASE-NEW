@@ -120,7 +120,55 @@
     .res-fill.oxygen { background: #38e8ff; }
     .res-fill.fuel { background: #ffb74d; }
     .res-fill.energy { background: #7dff8a; }
+    .res-fill.health { background: #4cd97b; }
     .res-fill.low { background: #ff5c5c !important; }
+
+    .emergency-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      box-shadow: inset 0 0 110px rgba(255, 50, 50, 0.72);
+      transition: opacity 0.2s;
+    }
+
+    .emergency-vignette.active {
+      animation: pulseWarn 0.9s infinite alternate ease-in-out;
+    }
+
+    @keyframes pulseWarn {
+      from { opacity: 0.22; }
+      to { opacity: 0.78; }
+    }
+
+    .emergency-banner {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: rgba(160, 20, 20, 0.85);
+      border: 1px solid rgba(255, 130, 130, 0.7);
+      color: #fff2f2;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      pointer-events: none;
+      display: none;
+      box-shadow: 0 0 18px rgba(255, 50, 50, 0.5);
+    }
+
+    .emergency-banner.active {
+      display: block;
+      animation: pulseBanner 0.65s infinite alternate ease-in-out;
+    }
+
+    @keyframes pulseBanner {
+      from { opacity: 0.6; }
+      to { opacity: 1; }
+    }
 
     .res-val {
       text-align: right;
@@ -170,7 +218,15 @@
     <button id="spawnBurst">Bubble Burst</button>
   </div>
 
+  <div class="emergency-vignette" id="emergencyVignette"></div>
+  <div class="emergency-banner" id="emergencyBanner">⚠ EMERGENCY</div>
+
   <div class="resources" id="resourceHud">
+    <div class="res-row">
+      <span class="res-label">Hull</span>
+      <div class="res-bar"><div class="res-fill health" id="hpBar"></div></div>
+      <span class="res-val" id="hpVal">100%</span>
+    </div>
     <div class="res-row">
       <span class="res-label">O₂</span>
       <div class="res-bar"><div class="res-fill oxygen" id="o2Bar"></div></div>
@@ -206,14 +262,19 @@
     const o2Bar = document.getElementById("o2Bar");
     const fuelBar = document.getElementById("fuelBar");
     const energyBar = document.getElementById("energyBar");
+    const hpBar = document.getElementById("hpBar");
     const o2Val = document.getElementById("o2Val");
     const fuelVal = document.getElementById("fuelVal");
     const energyVal = document.getElementById("energyVal");
+    const hpVal = document.getElementById("hpVal");
     const cargoVal = document.getElementById("cargoVal");
     const deliveredVal = document.getElementById("deliveredVal");
     const resStatus = document.getElementById("resStatus");
+    const emergencyVignette = document.getElementById("emergencyVignette");
+    const emergencyBanner = document.getElementById("emergencyBanner");
 
     const resources = {
+      health: 100,
       oxygen: 100,
       fuel: 100,
       energy: 100,
@@ -222,6 +283,10 @@
       delivered: 0
     };
     let cargoItems = [];
+    let repairKits = [];
+    let floatingTexts = [];
+    let screenShake = 0;
+    let damageCooldown = 0;
 
     let width = 0;
     let height = 0;
@@ -481,7 +546,58 @@
       buildRocksAndFlora();
       buildFish();
       buildCargo();
+      buildRepairKits();
       seedBubbles();
+    }
+
+    function buildRepairKits() {
+      repairKits = [];
+      for (let i = 0; i < 2; i++) {
+        spawnRepairKit();
+      }
+    }
+
+    function spawnRepairKit() {
+      let rx = rand(80, width - 80);
+      if (Math.abs(rx - base.x) < 160 * base.scale) {
+        rx = rx < base.x ? Math.max(60, base.x - 200 * base.scale) : Math.min(width - 60, base.x + 200 * base.scale);
+      }
+      const floorY = getSeabedY(rx);
+      repairKits.push({
+        x: rx,
+        y: rand(height * 0.3, floorY - 36),
+        r: 12,
+        phase: rand(0, Math.PI * 2)
+      });
+    }
+
+    function addFloatingText(x, y, text, color) {
+      floatingTexts.push({ x, y, text, color, life: 1 });
+    }
+
+    function applyDamage(amount, hitX, hitY) {
+      if (damageCooldown > 0 || amount <= 0) return;
+      resources.health = Math.max(0, resources.health - amount);
+      damageCooldown = 28;
+      miniSub.hitFlash = 1;
+      screenShake = Math.min(12, 4 + amount * 0.35);
+      spawnImpactSparks(hitX, hitY, 9);
+      sonarRings.push({ x: hitX, y: hitY, r: 6, alpha: 0.55 });
+      addFloatingText(miniSub.x, miniSub.y - 26, `-${Math.round(amount)} HULL`, "#ff7b7b");
+
+      if (resources.health <= 0) {
+        // Emergency tow back to Outpost Thalassa-7
+        resources.health = 100;
+        resources.oxygen = 100;
+        resources.fuel = 100;
+        resources.energy = 100;
+        resources.cargo = 0;
+        miniSub.x = base.x + 170 * base.scale;
+        miniSub.y = height * 0.56;
+        miniSub.vx = 0;
+        miniSub.vy = 0;
+        addFloatingText(miniSub.x, miniSub.y - 32, "EMERGENCY RESCUE", "#ffd166");
+      }
     }
 
     function buildCargo() {
@@ -509,18 +625,22 @@
     }
 
     function updateResourcesHUD() {
+      const hp = Math.round(resources.health);
       const o2 = Math.round(resources.oxygen);
       const fuel = Math.round(resources.fuel);
       const energy = Math.round(resources.energy);
 
+      hpBar.style.width = `${hp}%`;
       o2Bar.style.width = `${o2}%`;
       fuelBar.style.width = `${fuel}%`;
       energyBar.style.width = `${energy}%`;
 
+      hpBar.classList.toggle("low", hp < 30);
       o2Bar.classList.toggle("low", o2 < 25);
       fuelBar.classList.toggle("low", fuel < 25);
       energyBar.classList.toggle("low", energy < 25);
 
+      hpVal.textContent = `${hp}%`;
       o2Val.textContent = `${o2}%`;
       fuelVal.textContent = `${fuel}%`;
       energyVal.textContent = `${energy}%`;
@@ -529,22 +649,37 @@
 
       let status = "Collect crates • Return to base";
       let warn = false;
-      if (miniSub.dockedNear) {
-        status = "Docked — Recharging & unloading";
-      } else if (miniSub.y < 72) {
-        status = "Near surface — Refilling O₂";
-      } else if (resources.oxygen < 25) {
+      let emergencyMsg = "";
+
+      if (hp < 30) {
+        emergencyMsg = "⚠ HULL CRITICAL — FIND REPAIR KIT OR DOCK";
+        status = "Hull damaged! Find repair kit";
+        warn = true;
+      } else if (o2 < 25) {
+        emergencyMsg = "⚠ LOW OXYGEN — SURFACE OR DOCK";
         status = "Low Oxygen! Return to base or surface";
         warn = true;
-      } else if (resources.fuel < 25) {
+      } else if (fuel === 0) {
+        emergencyMsg = "⚠ FUEL DEPLETED";
+        status = "Out of fuel!";
+        warn = true;
+      } else if (miniSub.dockedNear) {
+        status = "Docked — Recharging, repairing & unloading";
+      } else if (miniSub.y < 72) {
+        status = "Near surface — Refilling O₂";
+      } else if (fuel < 25) {
         status = "Low Fuel! Return to base";
         warn = true;
-      } else if (resources.energy < 25) {
+      } else if (energy < 25) {
         status = "Low Energy! Return to base";
         warn = true;
       } else if (resources.cargo >= resources.cargoMax) {
         status = "Cargo full! Return to base to unload";
       }
+
+      emergencyVignette.classList.toggle("active", Boolean(emergencyMsg));
+      emergencyBanner.classList.toggle("active", Boolean(emergencyMsg));
+      if (emergencyMsg) emergencyBanner.textContent = emergencyMsg;
 
       resStatus.textContent = status;
       resStatus.classList.toggle("warn", warn);
@@ -798,6 +933,58 @@
         }
         ctx.restore();
       }
+    }
+
+    function drawRepairKits() {
+      for (const kit of repairKits) {
+        const bob = Math.sin(time * 2.4 + kit.phase) * 4;
+        ctx.save();
+        ctx.translate(kit.x, kit.y + bob);
+
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        glow.addColorStop(0, "rgba(80, 255, 145, 0.55)");
+        glow.addColorStop(1, "rgba(80, 255, 145, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#eafff2";
+        ctx.strokeStyle = "#198754";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-10, -10, 20, 20, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Green cross
+        ctx.fillStyle = "#19c865";
+        ctx.fillRect(-2.5, -6.5, 5, 13);
+        ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawFloatingTexts() {
+      ctx.save();
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        if (!paused) {
+          ft.y -= 0.7;
+          ft.life -= 0.018;
+          if (ft.life <= 0) {
+            floatingTexts.splice(i, 1);
+            continue;
+          }
+        }
+        ctx.globalAlpha = ft.life;
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.restore();
     }
 
     function drawSubmarineBase() {
@@ -1062,8 +1249,9 @@
         resources.oxygen = Math.min(100, resources.oxygen + 0.35);
       }
 
-      // Docked at base: recharge all resources & unload cargo
+      // Docked at base: recharge all resources, slowly repair hull & unload cargo
       if (miniSub.dockedNear) {
+        resources.health = Math.min(100, resources.health + 0.18);
         resources.oxygen = Math.min(100, resources.oxygen + 0.5);
         resources.fuel = Math.min(100, resources.fuel + 0.5);
         resources.energy = Math.min(100, resources.energy + 0.5);
@@ -1071,6 +1259,7 @@
           resources.delivered += resources.cargo;
           resources.cargo = 0;
           spawnImpactSparks(miniSub.x, miniSub.y, 10);
+          addFloatingText(miniSub.x, miniSub.y - 28, "CARGO DELIVERED!", "#ffd166");
         }
       }
 
@@ -1120,12 +1309,13 @@
         miniSub.vy = Math.abs(miniSub.vy) * 0.35;
       }
 
+      if (damageCooldown > 0) damageCooldown -= 1;
+
       const seabedLimit = getSeabedY(miniSub.x) - miniSub.radius * 0.9;
       if (miniSub.y > seabedLimit) {
         miniSub.y = seabedLimit;
-        if (miniSub.vy > 1.2) {
-          miniSub.hitFlash = 0.6;
-          spawnImpactSparks(miniSub.x, seabedLimit + miniSub.radius * 0.6, 5);
+        if (miniSub.vy > 1.4) {
+          applyDamage(Math.min(14, miniSub.vy * 3.5), miniSub.x, seabedLimit + miniSub.radius * 0.6);
         }
         miniSub.vy = -Math.abs(miniSub.vy) * 0.3;
       }
@@ -1142,12 +1332,12 @@
         if (dist < minDist && dist > 0.001) {
           const nx = dx / dist;
           const ny = dy / dist;
+          const impactSpd = Math.hypot(miniSub.vx, miniSub.vy);
           miniSub.x = rx + nx * minDist;
           miniSub.y = ry + ny * minDist;
-          miniSub.vx = nx * 1.8;
-          miniSub.vy = ny * 1.6;
-          miniSub.hitFlash = 1;
-          spawnImpactSparks(rx + nx * rockR, ry + ny * rockR, 7);
+          miniSub.vx = nx * 1.9;
+          miniSub.vy = ny * 1.7;
+          applyDamage(Math.max(8, Math.min(22, impactSpd * 4.5)), rx + nx * rockR, ry + ny * rockR);
           spawnBubble(rx + nx * rockR, ry + ny * rockR, rand(3, 6), rand(-1.2, -2.2));
         }
       }
@@ -1164,14 +1354,35 @@
       if (bDist < baseR + miniSub.radius && bDist > 0.001) {
         const nx = bdx / bDist;
         const ny = bdy / bDist;
+        const impactSpd = Math.hypot(miniSub.vx, miniSub.vy);
         miniSub.x = baseCenterX + nx * (baseR + miniSub.radius);
         miniSub.y = baseCenterY + ny * (baseR + miniSub.radius);
-        if (Math.hypot(miniSub.vx, miniSub.vy) > 1.0) {
-          miniSub.hitFlash = 0.8;
-          spawnImpactSparks(baseCenterX + nx * baseR, baseCenterY + ny * baseR, 6);
+        if (impactSpd > 1.8) {
+          applyDamage(Math.min(12, impactSpd * 2.5), baseCenterX + nx * baseR, baseCenterY + ny * baseR);
         }
         miniSub.vx = nx * 1.5;
         miniSub.vy = ny * 1.3;
+      }
+
+      // Repair kit collection
+      for (let i = repairKits.length - 1; i >= 0; i--) {
+        const kit = repairKits[i];
+        if (Math.hypot(miniSub.x - kit.x, miniSub.y - kit.y) < miniSub.radius + kit.r + 6) {
+          if (resources.health < 100) {
+            resources.health = Math.min(100, resources.health + 30);
+            addFloatingText(kit.x, kit.y - 14, "+30 HULL", "#7dff8a");
+            spawnImpactSparks(kit.x, kit.y, 8);
+            repairKits.splice(i, 1);
+            setTimeout(() => {
+              if (repairKits.length < 2) spawnRepairKit();
+            }, 6000);
+          }
+        }
+      }
+
+      // Damage smoke/bubble leak when hull is below 50%
+      if (resources.health < 50 && Math.random() < (resources.health < 25 ? 0.38 : 0.16)) {
+        spawnBubble(miniSub.x + rand(-18, 12), miniSub.y - 10, rand(2.5, 5.5), rand(-1.1, -2.0));
       }
 
       if (miniSub.hitFlash > 0) {
@@ -1267,6 +1478,58 @@
 
         ctx.restore();
       }
+    }
+
+    function drawRepairKits() {
+      for (const kit of repairKits) {
+        const bob = Math.sin(time * 2.4 + kit.phase) * 4;
+        ctx.save();
+        ctx.translate(kit.x, kit.y + bob);
+
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        glow.addColorStop(0, "rgba(80, 255, 145, 0.55)");
+        glow.addColorStop(1, "rgba(80, 255, 145, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#eafff2";
+        ctx.strokeStyle = "#198754";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-10, -10, 20, 20, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Green cross
+        ctx.fillStyle = "#19c865";
+        ctx.fillRect(-2.5, -6.5, 5, 13);
+        ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawFloatingTexts() {
+      ctx.save();
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        if (!paused) {
+          ft.y -= 0.7;
+          ft.life -= 0.018;
+          if (ft.life <= 0) {
+            floatingTexts.splice(i, 1);
+            continue;
+          }
+        }
+        ctx.globalAlpha = ft.life;
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.restore();
     }
 
     function drawMiniSubmarine() {
@@ -1377,6 +1640,58 @@
         ctx.stroke();
         ctx.restore();
       }
+    }
+
+    function drawRepairKits() {
+      for (const kit of repairKits) {
+        const bob = Math.sin(time * 2.4 + kit.phase) * 4;
+        ctx.save();
+        ctx.translate(kit.x, kit.y + bob);
+
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        glow.addColorStop(0, "rgba(80, 255, 145, 0.55)");
+        glow.addColorStop(1, "rgba(80, 255, 145, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#eafff2";
+        ctx.strokeStyle = "#198754";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-10, -10, 20, 20, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Green cross
+        ctx.fillStyle = "#19c865";
+        ctx.fillRect(-2.5, -6.5, 5, 13);
+        ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawFloatingTexts() {
+      ctx.save();
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        if (!paused) {
+          ft.y -= 0.7;
+          ft.life -= 0.018;
+          if (ft.life <= 0) {
+            floatingTexts.splice(i, 1);
+            continue;
+          }
+        }
+        ctx.globalAlpha = ft.life;
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.restore();
     }
 
     function drawEffects() {
@@ -1503,6 +1818,58 @@
       }
     }
 
+    function drawRepairKits() {
+      for (const kit of repairKits) {
+        const bob = Math.sin(time * 2.4 + kit.phase) * 4;
+        ctx.save();
+        ctx.translate(kit.x, kit.y + bob);
+
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        glow.addColorStop(0, "rgba(80, 255, 145, 0.55)");
+        glow.addColorStop(1, "rgba(80, 255, 145, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#eafff2";
+        ctx.strokeStyle = "#198754";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-10, -10, 20, 20, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Green cross
+        ctx.fillStyle = "#19c865";
+        ctx.fillRect(-2.5, -6.5, 5, 13);
+        ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawFloatingTexts() {
+      ctx.save();
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        if (!paused) {
+          ft.y -= 0.7;
+          ft.life -= 0.018;
+          if (ft.life <= 0) {
+            floatingTexts.splice(i, 1);
+            continue;
+          }
+        }
+        ctx.globalAlpha = ft.life;
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.restore();
+    }
+
     function drawBubbles() {
       ctx.save();
       for (let i = bubbles.length - 1; i >= 0; i--) {
@@ -1544,6 +1911,14 @@
         time += 0.016;
       }
 
+      ctx.save();
+      if (screenShake > 0.2) {
+        ctx.translate(rand(-screenShake, screenShake), rand(-screenShake, screenShake));
+        screenShake *= 0.85;
+      } else {
+        screenShake = 0;
+      }
+
       drawBackground();
       drawSunRays();
       drawDistantRidge();
@@ -1554,9 +1929,13 @@
       drawCoral();
       drawSubmarineBase();
       drawCargo();
+      drawRepairKits();
       drawMiniSubmarine();
       drawEffects();
+      drawFloatingTexts();
       drawBubbles();
+
+      ctx.restore();
 
       requestAnimationFrame(render);
     }
