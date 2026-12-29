@@ -470,7 +470,7 @@
       fuel: 100,
       energy: 100,
       cargo: 0,
-      cargoMax: 5,
+      cargoMax: 3,
       delivered: 0
     };
     let cargoItems = [];
@@ -1432,6 +1432,7 @@
       resources.fuel = 100;
       resources.energy = 100;
       resources.cargo = 0;
+      resources.cargoMax = lvl === 3 ? 2 : 3;
       resources.delivered = 0;
 
       paused = false;
@@ -2351,10 +2352,14 @@
         miniSub.vy += ay * accel;
       }
 
-      // Resource consumption (increased for strategic management)
+      // Resource consumption (increased for strategic management + cargo weight penalty)
+      const weightMult = 1 + resources.cargo * 0.14;
       resources.oxygen = Math.max(0, resources.oxygen - 0.055);
+      if (resources.oxygen <= 0 && !mission.complete) {
+        failMission("Oxygen depleted! Manage your air supply and refill stations.");
+      }
       if (moving) {
-        resources.fuel = Math.max(0, resources.fuel - (miniSub.boosting ? 0.16 : 0.06));
+        resources.fuel = Math.max(0, resources.fuel - (miniSub.boosting ? 0.18 : 0.07) * weightMult);
       }
       if (lightsOn && resources.energy > 0) {
         resources.energy = Math.max(0, resources.energy - 0.038);
