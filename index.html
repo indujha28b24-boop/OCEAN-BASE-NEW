@@ -92,7 +92,7 @@
     <button id="spawnBurst">Bubble Burst</button>
   </div>
 
-  <div class="hint">Move cursor near fish • Click anywhere to release bubbles</div>
+  <div class="hint">WASD / Arrows: Drive • Shift: Boost • Space: Sonar Ping • Click: Bubbles</div>
 
   <script>
     const canvas = document.getElementById("oceanCanvas");
@@ -110,6 +110,9 @@
     let paused = false;
     let lightsOn = true;
     const pointer = { x: -9999, y: -9999, active: false };
+    const keys = new Set();
+    let sonarRings = [];
+    let collisionSparks = [];
 
     // Scene collections
     let rays = [];
@@ -124,7 +127,19 @@
 
     // Submarine base layout (recomputed on resize)
     let base = { x: 0, y: 0, scale: 1 };
-    let miniSub = { x: 0, y: 0, vx: 0.35, dir: 1, bobOffset: 0 };
+    let miniSub = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      dir: 1,
+      pitch: 0,
+      propPhase: 0,
+      hitFlash: 0,
+      boosting: false,
+      radius: 26,
+      dockedNear: false
+    };
 
     function rand(min, max) {
       return min + Math.random() * (max - min);
@@ -335,6 +350,10 @@
 
       miniSub.x = base.x + 210 * base.scale;
       miniSub.y = height * 0.56;
+      miniSub.vx = 0;
+      miniSub.vy = 0;
+      miniSub.pitch = 0;
+      miniSub.radius = 28 * base.scale * 0.9;
 
       buildRays();
       buildParticles();
@@ -787,36 +806,205 @@
       }
     }
 
-    function drawMiniSubmarine() {
-      if (!paused) {
-        miniSub.x += miniSub.vx * miniSub.dir;
-        if (miniSub.x > width - 110) miniSub.dir = -1;
-        if (miniSub.x < 110) miniSub.dir = 1;
+    function spawnImpactSparks(x, y, count = 6) {
+      for (let i = 0; i < count; i++) {
+        const ang = rand(0, Math.PI * 2);
+        const spd = rand(1.2, 3.2);
+        collisionSparks.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 1,
+          r: rand(1.5, 3)
+        });
+      }
+    }
+
+    function updateMiniSubmarine() {
+      if (paused) return;
+
+      let ax = 0;
+      let ay = 0;
+      const moveLeft = keys.has("ArrowLeft") || keys.has("KeyA");
+      const moveRight = keys.has("ArrowRight") || keys.has("KeyD");
+      const moveUp = keys.has("ArrowUp") || keys.has("KeyW");
+      const moveDown = keys.has("ArrowDown") || keys.has("KeyS");
+
+      if (moveLeft) ax -= 1;
+      if (moveRight) ax += 1;
+      if (moveUp) ay -= 1;
+      if (moveDown) ay += 1;
+
+      const moving = ax !== 0 || ay !== 0;
+      if (ax !== 0 && ay !== 0) {
+        const inv = 1 / Math.SQRT2;
+        ax *= inv;
+        ay *= inv;
       }
 
-      const sy = miniSub.y + Math.sin(time * 1.4) * 10;
+      miniSub.boosting = moving && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+      const accel = miniSub.boosting ? 0.42 : 0.24;
+      const maxSpeed = miniSub.boosting ? 6.2 : 3.6;
+
+      miniSub.vx += ax * accel;
+      miniSub.vy += ay * accel;
+
+      // Water drag / inertia
+      const drag = moving ? 0.93 : 0.91;
+      miniSub.vx *= drag;
+      miniSub.vy *= drag;
+
+      // Clamp max speed
+      const speed = Math.hypot(miniSub.vx, miniSub.vy);
+      if (speed > maxSpeed) {
+        miniSub.vx = (miniSub.vx / speed) * maxSpeed;
+        miniSub.vy = (miniSub.vy / speed) * maxSpeed;
+      }
+
+      // Gentle idle bob when nearly stationary
+      if (!moving && speed < 0.3) {
+        miniSub.y += Math.sin(time * 1.8) * 0.18;
+      }
+
+      miniSub.x += miniSub.vx;
+      miniSub.y += miniSub.vy;
+
+      // Facing direction & smooth pitch animation
+      if (Math.abs(miniSub.vx) > 0.15) {
+        miniSub.dir = miniSub.vx >= 0 ? 1 : -1;
+      }
+      const targetPitch = Math.max(-0.28, Math.min(0.28, miniSub.vy * 0.08 * miniSub.dir));
+      miniSub.pitch += (targetPitch - miniSub.pitch) * 0.12;
+
+      // Propeller speed scales with velocity
+      miniSub.propPhase += 0.25 + speed * 0.18 + (miniSub.boosting ? 0.35 : 0);
+
+      // Movement boundaries (viewport, surface, seabed)
+      const padX = 44 * base.scale * 0.9;
+      const minY = 46;
+      if (miniSub.x < padX) {
+        miniSub.x = padX;
+        miniSub.vx = Math.abs(miniSub.vx) * 0.35;
+      } else if (miniSub.x > width - padX) {
+        miniSub.x = width - padX;
+        miniSub.vx = -Math.abs(miniSub.vx) * 0.35;
+      }
+
+      if (miniSub.y < minY) {
+        miniSub.y = minY;
+        miniSub.vy = Math.abs(miniSub.vy) * 0.35;
+      }
+
+      const seabedLimit = getSeabedY(miniSub.x) - miniSub.radius * 0.9;
+      if (miniSub.y > seabedLimit) {
+        miniSub.y = seabedLimit;
+        if (miniSub.vy > 1.2) {
+          miniSub.hitFlash = 0.6;
+          spawnImpactSparks(miniSub.x, seabedLimit + miniSub.radius * 0.6, 5);
+        }
+        miniSub.vy = -Math.abs(miniSub.vy) * 0.3;
+      }
+
+      // Collision detection: Rocks
+      for (const rock of rocks) {
+        const rx = rock.x;
+        const ry = rock.y - rock.ry * 0.35;
+        const rockR = Math.max(rock.rx * 0.72, rock.ry * 0.85);
+        const dx = miniSub.x - rx;
+        const dy = miniSub.y - ry;
+        const dist = Math.hypot(dx, dy);
+        const minDist = miniSub.radius + rockR;
+        if (dist < minDist && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          miniSub.x = rx + nx * minDist;
+          miniSub.y = ry + ny * minDist;
+          miniSub.vx = nx * 1.8;
+          miniSub.vy = ny * 1.6;
+          miniSub.hitFlash = 1;
+          spawnImpactSparks(rx + nx * rockR, ry + ny * rockR, 7);
+          spawnBubble(rx + nx * rockR, ry + ny * rockR, rand(3, 6), rand(-1.2, -2.2));
+        }
+      }
+
+      // Collision detection: Submarine base hull/dome
+      const baseCenterX = base.x;
+      const baseCenterY = base.y - 62 * base.scale;
+      const baseR = 96 * base.scale;
+      const bdx = miniSub.x - baseCenterX;
+      const bdy = miniSub.y - baseCenterY;
+      const bDist = Math.hypot(bdx, bdy);
+      miniSub.dockedNear = bDist < baseR + miniSub.radius + 36;
+
+      if (bDist < baseR + miniSub.radius && bDist > 0.001) {
+        const nx = bdx / bDist;
+        const ny = bdy / bDist;
+        miniSub.x = baseCenterX + nx * (baseR + miniSub.radius);
+        miniSub.y = baseCenterY + ny * (baseR + miniSub.radius);
+        if (Math.hypot(miniSub.vx, miniSub.vy) > 1.0) {
+          miniSub.hitFlash = 0.8;
+          spawnImpactSparks(baseCenterX + nx * baseR, baseCenterY + ny * baseR, 6);
+        }
+        miniSub.vx = nx * 1.5;
+        miniSub.vy = ny * 1.3;
+      }
+
+      if (miniSub.hitFlash > 0) {
+        miniSub.hitFlash = Math.max(0, miniSub.hitFlash - 0.05);
+      }
+
+      // Propeller bubble trail scaled by speed
+      const bubbleChance = moving ? (miniSub.boosting ? 0.78 : 0.48) : 0.16;
+      if (Math.random() < bubbleChance) {
+        spawnBubble(
+          miniSub.x - miniSub.dir * 46 * base.scale * 0.9,
+          miniSub.y + rand(-5, 5),
+          rand(1.8, miniSub.boosting ? 5.6 : 4.2),
+          rand(-0.5, -1.4)
+        );
+      }
+    }
+
+    function drawMiniSubmarine() {
+      updateMiniSubmarine();
+
+      const sy = miniSub.y;
       const sx = miniSub.x;
+      const sc = base.scale * 0.9;
 
       ctx.save();
       ctx.translate(sx, sy);
-      ctx.scale(miniSub.dir * base.scale * 0.9, base.scale * 0.9);
+      ctx.scale(miniSub.dir * sc, sc);
+      ctx.rotate(miniSub.pitch);
 
       // Searchlight cone
       if (lightsOn) {
-        const cone = ctx.createLinearGradient(38, 4, 210, 26);
-        cone.addColorStop(0, "rgba(255, 245, 190, 0.3)");
+        const cone = ctx.createLinearGradient(38, 4, 215, 26);
+        cone.addColorStop(0, miniSub.boosting ? "rgba(255, 250, 210, 0.42)" : "rgba(255, 245, 190, 0.3)");
         cone.addColorStop(1, "rgba(255, 245, 190, 0)");
         ctx.fillStyle = cone;
         ctx.beginPath();
         ctx.moveTo(38, 2);
-        ctx.lineTo(205, -28);
-        ctx.lineTo(205, 54);
+        ctx.lineTo(215, -30);
+        ctx.lineTo(215, 56);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Propeller blur
-      const propH = 7 + Math.sin(time * 28) * 5;
+      // Boost thruster glow
+      if (miniSub.boosting) {
+        const thrust = ctx.createRadialGradient(-48, 0, 2, -56, 0, 22);
+        thrust.addColorStop(0, "rgba(120, 245, 255, 0.95)");
+        thrust.addColorStop(1, "rgba(120, 245, 255, 0)");
+        ctx.fillStyle = thrust;
+        ctx.beginPath();
+        ctx.arc(-52, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Propeller animation
+      const propH = 8 + Math.sin(miniSub.propPhase) * 6;
       ctx.strokeStyle = "#d0e7f5";
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -834,7 +1022,7 @@
       ctx.fill();
 
       // Conning tower
-      ctx.fillStyle = "#f7b731";
+      ctx.fillStyle = miniSub.hitFlash > 0 ? "#ff9f7f" : "#f7b731";
       ctx.beginPath();
       ctx.roundRect(-12, -26, 22, 16, 6);
       ctx.fill();
@@ -849,7 +1037,7 @@
       ctx.stroke();
 
       // Hull
-      ctx.fillStyle = "#f7b731";
+      ctx.fillStyle = miniSub.hitFlash > 0 ? "#ff9f7f" : "#f7b731";
       ctx.beginPath();
       ctx.ellipse(0, 0, 42, 18, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -875,24 +1063,83 @@
 
       ctx.restore();
 
-      // Propeller bubbles
-      if (!paused && Math.random() < 0.28) {
-        spawnBubble(sx - miniSub.dir * 46 * base.scale * 0.9, sy + rand(-4, 4), rand(1.8, 4.2), rand(-0.6, -1.2));
+      // Subtle "Near Base" docking indicator ring
+      if (miniSub.dockedNear && lightsOn) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(110, 245, 210, 0.45)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, miniSub.radius + 10, time * 1.5, time * 1.5 + Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawEffects() {
+      // Sonar ping rings
+      for (let i = sonarRings.length - 1; i >= 0; i--) {
+        const ring = sonarRings[i];
+        if (!paused) {
+          ring.r += 4.2;
+          ring.alpha -= 0.014;
+          if (ring.alpha <= 0) {
+            sonarRings.splice(i, 1);
+            continue;
+          }
+        }
+        ctx.save();
+        ctx.strokeStyle = `rgba(120, 245, 255, ${ring.alpha})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Collision sparks
+      for (let i = collisionSparks.length - 1; i >= 0; i--) {
+        const sp = collisionSparks[i];
+        if (!paused) {
+          sp.x += sp.vx;
+          sp.y += sp.vy;
+          sp.life -= 0.04;
+          if (sp.life <= 0) {
+            collisionSparks.splice(i, 1);
+            continue;
+          }
+        }
+        ctx.fillStyle = `rgba(255, 225, 140, ${sp.life})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
     function drawFish() {
       for (const f of fish) {
         if (!paused) {
-          // Gentle flee response when pointer is close
-          if (pointer.active && !f.silhouette) {
-            const dx = f.x - pointer.x;
-            const dy = f.y - pointer.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist < 110 && dist > 1) {
-              const force = (110 - dist) / 110;
-              f.vx += (dx / dist) * force * 0.35;
-              f.vy += (dy / dist) * force * 0.25;
+          // Gentle flee response when pointer or submarine is close
+          if (!f.silhouette) {
+            if (pointer.active) {
+              const dx = f.x - pointer.x;
+              const dy = f.y - pointer.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist < 110 && dist > 1) {
+                const force = (110 - dist) / 110;
+                f.vx += (dx / dist) * force * 0.35;
+                f.vy += (dy / dist) * force * 0.25;
+              }
+            }
+
+            const sdx = f.x - miniSub.x;
+            const sdy = f.y - miniSub.y;
+            const sDist = Math.hypot(sdx, sdy);
+            const fleeR = miniSub.radius + f.size + 52;
+            if (sDist < fleeR && sDist > 1) {
+              const force = (fleeR - sDist) / fleeR;
+              f.vx += (sdx / sDist) * force * 0.55;
+              f.vy += (sdy / sDist) * force * 0.45;
             }
           }
 
@@ -1004,6 +1251,7 @@
       drawCoral();
       drawSubmarineBase();
       drawMiniSubmarine();
+      drawEffects();
       drawBubbles();
 
       requestAnimationFrame(render);
@@ -1011,6 +1259,24 @@
 
     // Event listeners
     window.addEventListener("resize", initScene);
+
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      keys.add(e.code);
+
+      if (e.code === "Space" && !e.repeat && !paused) {
+        sonarRings.push({ x: miniSub.x, y: miniSub.y, r: 16, alpha: 0.9 });
+        for (let i = 0; i < 6; i++) {
+          spawnBubble(miniSub.x + rand(-18, 18), miniSub.y + rand(-10, 10), rand(2, 5), rand(-1.0, -2.0));
+        }
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys.delete(e.code);
+    });
 
     canvas.addEventListener("pointermove", (e) => {
       pointer.x = e.clientX;
