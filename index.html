@@ -482,6 +482,9 @@
     let creatures = [];
     let projectiles = [];
     let refillStations = [];
+    let mines = [];
+    let currents = [];
+    let dangerZones = [];
     let floatingTexts = [];
     let screenShake = 0;
     let damageCooldown = 0;
@@ -752,7 +755,40 @@
       buildHazards();
       buildEnemies();
       buildRefillStations();
+      buildAbyssHazards();
       seedBubbles();
+    }
+
+    function buildAbyssHazards() {
+      mines = [
+        { x: width * 0.3, y: height * 0.38, baseY: height * 0.38, r: 15, phase: 0.4, alive: true },
+        { x: width * 0.56, y: height * 0.32, baseY: height * 0.32, r: 15, phase: 1.9, alive: true },
+        { x: width * 0.81, y: height * 0.56, baseY: height * 0.56, r: 15, phase: 3.1, alive: true }
+      ];
+
+      currents = [
+        {
+          x: width * 0.52,
+          y: height * 0.24,
+          w: width * 0.34,
+          h: 64,
+          fx: -0.14,
+          fy: 0.02
+        },
+        {
+          x: width * 0.24,
+          y: height * 0.62,
+          w: width * 0.26,
+          h: 58,
+          fx: 0.16,
+          fy: -0.02
+        }
+      ];
+
+      dangerZones = [
+        { x: width * 0.64, w: 72, h: 120 },
+        { x: width * 0.18, w: 66, h: 105 }
+      ];
     }
 
     function buildRefillStations() {
@@ -1881,6 +1917,94 @@
       }
     }
 
+    function drawAbyssHazards() {
+      // Strong Currents
+      for (const c of currents) {
+        ctx.save();
+        ctx.fillStyle = "rgba(80, 210, 255, 0.06)";
+        ctx.beginPath();
+        ctx.roundRect(c.x - c.w / 2, c.y - c.h / 2, c.w, c.h, 24);
+        ctx.fill();
+
+        const dir = c.fx >= 0 ? 1 : -1;
+        ctx.strokeStyle = "rgba(125, 235, 255, 0.28)";
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 6; i++) {
+          const t = ((time * 0.8 + i / 6) % 1);
+          const sx = dir > 0 ? c.x - c.w / 2 + t * c.w : c.x + c.w / 2 - t * c.w;
+          const sy = c.y - c.h / 2 + 10 + (i * (c.h - 20)) / 5;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + dir * 24, sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Dangerous Ocean Zones (thermal/acid vents)
+      for (const dz of dangerZones) {
+        const floorY = getSeabedY(dz.x);
+        const grad = ctx.createLinearGradient(dz.x, floorY, dz.x, floorY - dz.h);
+        grad.addColorStop(0, "rgba(255, 70, 40, 0.42)");
+        grad.addColorStop(0.55, "rgba(255, 110, 30, 0.16)");
+        grad.addColorStop(1, "rgba(255, 70, 40, 0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(dz.x - dz.w / 2, floorY - dz.h, dz.w, dz.h);
+
+        if (!paused && Math.random() < 0.2) {
+          spawnBubble(dz.x + rand(-dz.w * 0.35, dz.w * 0.35), floorY, rand(2, 5), rand(-1.3, -2.5));
+        }
+      }
+
+      // Underwater Mines
+      for (const m of mines) {
+        if (!m.alive) continue;
+        const floorY = getSeabedY(m.x);
+
+        // Anchor chain
+        ctx.strokeStyle = "rgba(110, 130, 145, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y + m.r);
+        ctx.lineTo(m.x, floorY + 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.save();
+        ctx.translate(m.x, m.y);
+
+        // Spikes
+        ctx.strokeStyle = "#3a4a57";
+        ctx.lineWidth = 3;
+        for (let a = 0; a < 8; a++) {
+          const ang = (a * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(ang) * (m.r + 6), Math.sin(ang) * (m.r + 6));
+          ctx.stroke();
+        }
+
+        // Mine body
+        ctx.fillStyle = "#222e38";
+        ctx.strokeStyle = "#485d6e";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Blinking red warning LED
+        const blink = Math.sin(time * 5 + m.phase) > 0.1;
+        ctx.fillStyle = blink ? "#ff3b3b" : "#5a1a1a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
     function drawHazards() {
       // Moving Rocks
       for (const mr of movingRocks) {
@@ -2392,6 +2516,53 @@
         }
       }
 
+      // Strong Currents force
+      for (const c of currents) {
+        if (
+          miniSub.x > c.x - c.w / 2 &&
+          miniSub.x < c.x + c.w / 2 &&
+          miniSub.y > c.y - c.h / 2 &&
+          miniSub.y < c.y + c.h / 2
+        ) {
+          miniSub.vx += c.fx;
+          miniSub.vy += c.fy;
+          if (Math.random() < 0.35) {
+            spawnBubble(miniSub.x + rand(-18, 18), miniSub.y + rand(-8, 8), rand(1.5, 3.2), rand(-0.4, -0.9));
+          }
+        }
+      }
+
+      // Underwater Mines collision & detonation
+      for (const m of mines) {
+        if (!m.alive) continue;
+        m.y = m.baseY + Math.sin(time * 1.4 + m.phase) * 8;
+        const dx = miniSub.x - m.x;
+        const dy = miniSub.y - m.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < miniSub.radius + m.r + 4) {
+          m.alive = false;
+          const nx = dx / Math.max(1, dist);
+          const ny = dy / Math.max(1, dist);
+          miniSub.vx = nx * 5.2;
+          miniSub.vy = ny * 4.4;
+          applyDamage(25, m.x, m.y);
+          sonarRings.push({ x: m.x, y: m.y, r: 8, alpha: 1 });
+          spawnImpactSparks(m.x, m.y, 16);
+        }
+      }
+
+      // Dangerous Ocean Zones (thermal/acid vents)
+      for (const dz of dangerZones) {
+        const floorY = getSeabedY(dz.x);
+        if (
+          Math.abs(miniSub.x - dz.x) < dz.w * 0.5 + miniSub.radius * 0.4 &&
+          miniSub.y > floorY - dz.h
+        ) {
+          applyDamage(8, miniSub.x, miniSub.y + 8);
+          miniSub.vy -= 0.18;
+        }
+      }
+
       // Damage smoke/bubble leak when hull is below 50%
       if (resources.health < 50 && Math.random() < (resources.health < 25 ? 0.38 : 0.16)) {
         spawnBubble(miniSub.x + rand(-18, 12), miniSub.y - 10, rand(2.5, 5.5), rand(-1.1, -2.0));
@@ -2636,6 +2807,94 @@
         ctx.fillStyle = "#19c865";
         ctx.fillRect(-2.5, -6.5, 5, 13);
         ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawAbyssHazards() {
+      // Strong Currents
+      for (const c of currents) {
+        ctx.save();
+        ctx.fillStyle = "rgba(80, 210, 255, 0.06)";
+        ctx.beginPath();
+        ctx.roundRect(c.x - c.w / 2, c.y - c.h / 2, c.w, c.h, 24);
+        ctx.fill();
+
+        const dir = c.fx >= 0 ? 1 : -1;
+        ctx.strokeStyle = "rgba(125, 235, 255, 0.28)";
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 6; i++) {
+          const t = ((time * 0.8 + i / 6) % 1);
+          const sx = dir > 0 ? c.x - c.w / 2 + t * c.w : c.x + c.w / 2 - t * c.w;
+          const sy = c.y - c.h / 2 + 10 + (i * (c.h - 20)) / 5;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + dir * 24, sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Dangerous Ocean Zones (thermal/acid vents)
+      for (const dz of dangerZones) {
+        const floorY = getSeabedY(dz.x);
+        const grad = ctx.createLinearGradient(dz.x, floorY, dz.x, floorY - dz.h);
+        grad.addColorStop(0, "rgba(255, 70, 40, 0.42)");
+        grad.addColorStop(0.55, "rgba(255, 110, 30, 0.16)");
+        grad.addColorStop(1, "rgba(255, 70, 40, 0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(dz.x - dz.w / 2, floorY - dz.h, dz.w, dz.h);
+
+        if (!paused && Math.random() < 0.2) {
+          spawnBubble(dz.x + rand(-dz.w * 0.35, dz.w * 0.35), floorY, rand(2, 5), rand(-1.3, -2.5));
+        }
+      }
+
+      // Underwater Mines
+      for (const m of mines) {
+        if (!m.alive) continue;
+        const floorY = getSeabedY(m.x);
+
+        // Anchor chain
+        ctx.strokeStyle = "rgba(110, 130, 145, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y + m.r);
+        ctx.lineTo(m.x, floorY + 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.save();
+        ctx.translate(m.x, m.y);
+
+        // Spikes
+        ctx.strokeStyle = "#3a4a57";
+        ctx.lineWidth = 3;
+        for (let a = 0; a < 8; a++) {
+          const ang = (a * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(ang) * (m.r + 6), Math.sin(ang) * (m.r + 6));
+          ctx.stroke();
+        }
+
+        // Mine body
+        ctx.fillStyle = "#222e38";
+        ctx.strokeStyle = "#485d6e";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Blinking red warning LED
+        const blink = Math.sin(time * 5 + m.phase) > 0.1;
+        ctx.fillStyle = blink ? "#ff3b3b" : "#5a1a1a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+        ctx.fill();
 
         ctx.restore();
       }
@@ -2926,6 +3185,94 @@
         ctx.fillStyle = "#19c865";
         ctx.fillRect(-2.5, -6.5, 5, 13);
         ctx.fillRect(-6.5, -2.5, 13, 5);
+
+        ctx.restore();
+      }
+    }
+
+    function drawAbyssHazards() {
+      // Strong Currents
+      for (const c of currents) {
+        ctx.save();
+        ctx.fillStyle = "rgba(80, 210, 255, 0.06)";
+        ctx.beginPath();
+        ctx.roundRect(c.x - c.w / 2, c.y - c.h / 2, c.w, c.h, 24);
+        ctx.fill();
+
+        const dir = c.fx >= 0 ? 1 : -1;
+        ctx.strokeStyle = "rgba(125, 235, 255, 0.28)";
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 6; i++) {
+          const t = ((time * 0.8 + i / 6) % 1);
+          const sx = dir > 0 ? c.x - c.w / 2 + t * c.w : c.x + c.w / 2 - t * c.w;
+          const sy = c.y - c.h / 2 + 10 + (i * (c.h - 20)) / 5;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + dir * 24, sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Dangerous Ocean Zones (thermal/acid vents)
+      for (const dz of dangerZones) {
+        const floorY = getSeabedY(dz.x);
+        const grad = ctx.createLinearGradient(dz.x, floorY, dz.x, floorY - dz.h);
+        grad.addColorStop(0, "rgba(255, 70, 40, 0.42)");
+        grad.addColorStop(0.55, "rgba(255, 110, 30, 0.16)");
+        grad.addColorStop(1, "rgba(255, 70, 40, 0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(dz.x - dz.w / 2, floorY - dz.h, dz.w, dz.h);
+
+        if (!paused && Math.random() < 0.2) {
+          spawnBubble(dz.x + rand(-dz.w * 0.35, dz.w * 0.35), floorY, rand(2, 5), rand(-1.3, -2.5));
+        }
+      }
+
+      // Underwater Mines
+      for (const m of mines) {
+        if (!m.alive) continue;
+        const floorY = getSeabedY(m.x);
+
+        // Anchor chain
+        ctx.strokeStyle = "rgba(110, 130, 145, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y + m.r);
+        ctx.lineTo(m.x, floorY + 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.save();
+        ctx.translate(m.x, m.y);
+
+        // Spikes
+        ctx.strokeStyle = "#3a4a57";
+        ctx.lineWidth = 3;
+        for (let a = 0; a < 8; a++) {
+          const ang = (a * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(ang) * (m.r + 6), Math.sin(ang) * (m.r + 6));
+          ctx.stroke();
+        }
+
+        // Mine body
+        ctx.fillStyle = "#222e38";
+        ctx.strokeStyle = "#485d6e";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Blinking red warning LED
+        const blink = Math.sin(time * 5 + m.phase) > 0.1;
+        ctx.fillStyle = blink ? "#ff3b3b" : "#5a1a1a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+        ctx.fill();
 
         ctx.restore();
       }
@@ -3235,6 +3582,94 @@
       }
     }
 
+    function drawAbyssHazards() {
+      // Strong Currents
+      for (const c of currents) {
+        ctx.save();
+        ctx.fillStyle = "rgba(80, 210, 255, 0.06)";
+        ctx.beginPath();
+        ctx.roundRect(c.x - c.w / 2, c.y - c.h / 2, c.w, c.h, 24);
+        ctx.fill();
+
+        const dir = c.fx >= 0 ? 1 : -1;
+        ctx.strokeStyle = "rgba(125, 235, 255, 0.28)";
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 6; i++) {
+          const t = ((time * 0.8 + i / 6) % 1);
+          const sx = dir > 0 ? c.x - c.w / 2 + t * c.w : c.x + c.w / 2 - t * c.w;
+          const sy = c.y - c.h / 2 + 10 + (i * (c.h - 20)) / 5;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + dir * 24, sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Dangerous Ocean Zones (thermal/acid vents)
+      for (const dz of dangerZones) {
+        const floorY = getSeabedY(dz.x);
+        const grad = ctx.createLinearGradient(dz.x, floorY, dz.x, floorY - dz.h);
+        grad.addColorStop(0, "rgba(255, 70, 40, 0.42)");
+        grad.addColorStop(0.55, "rgba(255, 110, 30, 0.16)");
+        grad.addColorStop(1, "rgba(255, 70, 40, 0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(dz.x - dz.w / 2, floorY - dz.h, dz.w, dz.h);
+
+        if (!paused && Math.random() < 0.2) {
+          spawnBubble(dz.x + rand(-dz.w * 0.35, dz.w * 0.35), floorY, rand(2, 5), rand(-1.3, -2.5));
+        }
+      }
+
+      // Underwater Mines
+      for (const m of mines) {
+        if (!m.alive) continue;
+        const floorY = getSeabedY(m.x);
+
+        // Anchor chain
+        ctx.strokeStyle = "rgba(110, 130, 145, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y + m.r);
+        ctx.lineTo(m.x, floorY + 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.save();
+        ctx.translate(m.x, m.y);
+
+        // Spikes
+        ctx.strokeStyle = "#3a4a57";
+        ctx.lineWidth = 3;
+        for (let a = 0; a < 8; a++) {
+          const ang = (a * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(ang) * (m.r + 6), Math.sin(ang) * (m.r + 6));
+          ctx.stroke();
+        }
+
+        // Mine body
+        ctx.fillStyle = "#222e38";
+        ctx.strokeStyle = "#485d6e";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Blinking red warning LED
+        const blink = Math.sin(time * 5 + m.phase) > 0.1;
+        ctx.fillStyle = blink ? "#ff3b3b" : "#5a1a1a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
     function drawHazards() {
       // Moving Rocks
       for (const mr of movingRocks) {
@@ -3408,6 +3843,7 @@
       drawCoral();
       drawSubmarineBase();
       drawRefillStations();
+      drawAbyssHazards();
       drawHazards();
       drawCargo();
       drawRepairKits();
