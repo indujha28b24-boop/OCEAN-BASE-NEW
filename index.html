@@ -515,7 +515,8 @@
     };
 
     const resources = {
-      health: 100,
+      health: 150,
+      maxHealth: 150,
       oxygen: 100,
       fuel: 100,
       energy: 100,
@@ -889,7 +890,7 @@
           maxX: width * 0.9,
           patrolY: height * 0.3,
           state: "patrol",
-          fireCooldown: 120,
+          fireCooldown: mission.level === 1 ? 180 : 120,
           stunTimer: 0,
           r: 22 * base.scale,
           speed: 1.55 * spdMult
@@ -992,10 +993,10 @@
           if (es.state === "attack") {
             es.fireCooldown -= 1;
             if (es.fireCooldown <= 0) {
-              es.fireCooldown = mission.level === 1 ? 140 : mission.level === 2 ? 105 : 85;
-              const spd = mission.level === 1 ? 3.8 : 4.8;
-              // Predictive lead targeting based on player velocity
-              const leadT = Math.min(28, dist / spd);
+              es.fireCooldown = mission.level === 1 ? 260 : mission.level === 2 ? 105 : 85;
+              const spd = mission.level === 1 ? 2.2 : 4.8;
+              // Level 1 fires straight at current position (easier to dodge); higher levels lead shots
+              const leadT = mission.level === 1 ? 0 : Math.min(28, dist / spd);
               const aimX = miniSub.x + miniSub.vx * leadT - es.x;
               const aimY = miniSub.y + miniSub.vy * leadT - es.y;
               const aimLen = Math.max(1, Math.hypot(aimX, aimY));
@@ -1004,8 +1005,8 @@
                 y: es.y + (aimY / aimLen) * 12,
                 vx: (aimX / aimLen) * spd,
                 vy: (aimY / aimLen) * spd,
-                r: 5.5,
-                life: 240
+                r: mission.level === 1 ? 5 : 5.5,
+                life: mission.level === 1 ? 280 : 240
               });
             }
           }
@@ -1046,8 +1047,9 @@
           continue;
         }
 
-        if (Math.hypot(p.x - miniSub.x, p.y - miniSub.y) < p.r + miniSub.radius) {
-          applyDamage(18, p.x, p.y);
+        const hitPad = mission.level === 1 ? -4 : 0;
+        if (Math.hypot(p.x - miniSub.x, p.y - miniSub.y) < p.r + miniSub.radius + hitPad) {
+          applyDamage(mission.level === 1 ? 5.4 : 18, p.x, p.y);
           projectiles.splice(i, 1);
         }
       }
@@ -1326,7 +1328,7 @@
       }
       playSfx("hit");
       resources.health = Math.max(0, resources.health - amount);
-      damageCooldown = 28;
+      damageCooldown = mission.level === 1 ? 75 : 28;
       miniSub.hitFlash = 1;
       screenShake = Math.min(12, 4 + amount * 0.35);
       spawnImpactSparks(hitX, hitY, 9);
@@ -1335,7 +1337,7 @@
 
       if (resources.health <= 0) {
         // Emergency tow back to Outpost Thalassa-7
-        resources.health = 100;
+        resources.health = resources.maxHealth;
         resources.oxygen = 100;
         resources.fuel = 100;
         resources.energy = 100;
@@ -1374,11 +1376,13 @@
 
     function updateResourcesHUD() {
       const hp = Math.round(resources.health);
+      const maxHp = resources.maxHealth || 100;
+      const hpPct = Math.round((hp / maxHp) * 100);
       const o2 = Math.round(resources.oxygen);
       const fuel = Math.round(resources.fuel);
       const energy = Math.round(resources.energy);
 
-      hpBar.style.width = `${hp}%`;
+      hpBar.style.width = `${hpPct}%`;
       o2Bar.style.width = `${o2}%`;
       fuelBar.style.width = `${fuel}%`;
       energyBar.style.width = `${energy}%`;
@@ -1425,7 +1429,7 @@
         emergencyMsg = "⚠ LOW OXYGEN — SURFACE OR DOCK";
         status = "Low Oxygen! Return to base or surface";
         warn = true;
-      } else if (mission.timeLeft < 20) {
+      } else if (mission.level !== 1 && mission.timeLeft < 20) {
         emergencyMsg = "⚠ DEADLINE APPROACHING — HURRY!";
         status = "Time running out!";
         warn = true;
@@ -1469,10 +1473,15 @@
           : mission.level === 4
           ? "Level 4: Trench Expedition"
           : "Level 5: Operation Abyssal Dawn";
-      const mins = Math.floor(Math.max(0, mission.timeLeft) / 60);
-      const secs = Math.floor(Math.max(0, mission.timeLeft) % 60);
-      timerVal.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-      timerVal.style.color = mission.timeLeft < 20 ? "#ff6b6b" : "#38e8ff";
+      if (mission.level === 1) {
+        timerVal.textContent = "∞";
+        timerVal.style.color = "#7dff8a";
+      } else {
+        const mins = Math.floor(Math.max(0, mission.timeLeft) / 60);
+        const secs = Math.floor(Math.max(0, mission.timeLeft) % 60);
+        timerVal.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+        timerVal.style.color = mission.timeLeft < 20 ? "#ff6b6b" : "#38e8ff";
+      }
       scoreVal.textContent = `${mission.score}`;
       objCargoVal.textContent = `${resources.delivered} / ${mission.targetDelivered}`;
       const cargoDone = resources.delivered >= mission.targetDelivered;
@@ -1552,7 +1561,8 @@
       mission.complete = false;
       if (lvl === 1) mission.score = 0;
 
-      resources.health = 100;
+      resources.maxHealth = lvl === 1 ? 150 : 100;
+      resources.health = resources.maxHealth;
       resources.oxygen = 100;
       resources.fuel = 100;
       resources.energy = 100;
@@ -2565,7 +2575,7 @@
 
       // Docked at base: recharge all resources, slowly repair hull & unload cargo
       if (miniSub.dockedNear) {
-        resources.health = Math.min(100, resources.health + 0.1);
+        resources.health = Math.min(resources.maxHealth, resources.health + 0.1);
         resources.oxygen = Math.min(100, resources.oxygen + 0.5);
         resources.fuel = Math.min(100, resources.fuel + 0.5);
         resources.energy = Math.min(100, resources.energy + 0.5);
@@ -2685,8 +2695,8 @@
       for (let i = repairKits.length - 1; i >= 0; i--) {
         const kit = repairKits[i];
         if (Math.hypot(miniSub.x - kit.x, miniSub.y - kit.y) < miniSub.radius + kit.r + 6) {
-          if (resources.health < 100) {
-            resources.health = Math.min(100, resources.health + 30);
+          if (resources.health < resources.maxHealth) {
+            resources.health = Math.min(resources.maxHealth, resources.health + 30);
             mission.score += 50;
             playSfx("repair");
             addFloatingText(kit.x, kit.y - 14, "+30 HULL • +50", "#7dff8a");
@@ -4146,7 +4156,7 @@
     function render() {
       if (!paused) {
         time += 0.016;
-        if (!mission.complete) {
+        if (!mission.complete && mission.level !== 1) {
           mission.timeLeft = Math.max(0, mission.timeLeft - 0.016);
           if (mission.timeLeft <= 0) {
             failMission("Mission deadline expired! Try again.");
